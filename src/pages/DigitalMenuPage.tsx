@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { MENU_CATEGORIES, TOTAL_MENU_ITEMS_COUNT } from '../data/menuData';
 import { DietaryType, MenuItem, CartItem, MenuCategory } from '../types';
 import { parseItemPrice } from '../utils/priceUtils';
+import { formatDishPriceLabel, getVariantItemId, resolveVariantMenuItem } from '../utils/menuVariants';
 import { HOTEL_INFO } from '../data/hotelData';
 import { generateOrderPdf } from '../utils/orderPdfGenerator';
 import { InstagramIcon, FacebookIcon } from '../components/SocialIcons';
@@ -30,7 +31,13 @@ export const DigitalMenuPage: React.FC<DigitalMenuPageProps> = ({
   // Live Menu Categories from Database (Dishes + Kitchen 86 Sold-Out Status)
   const [liveMenuCategories, setLiveMenuCategories] = useState<MenuCategory[]>(() => {
     try {
-      const cached = localStorage.getItem('hotel_rj_menu_cache');
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem('hotel_rj_menu_cache');
+        localStorage.removeItem('hotel_rj_menu_cache_v3');
+        localStorage.removeItem('hotel_rj_menu_cache_v4');
+        localStorage.removeItem('hotel_rj_menu_cache_v5');
+      }
+      const cached = localStorage.getItem('hotel_rj_menu_cache_v6');
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
@@ -562,7 +569,7 @@ export const DigitalMenuPage: React.FC<DigitalMenuPageProps> = ({
                   : 'bg-zinc-900/80 text-sand-300 hover:text-white hover:bg-zinc-800 border border-white/5'
               }`}
             >
-              All ({TOTAL_MENU_ITEMS_COUNT})
+              All ({liveMenuCategories.reduce((s, c) => s + c.items.length, 0) || TOTAL_MENU_ITEMS_COUNT})
             </button>
 
             {liveMenuCategories.map((cat) => {
@@ -633,7 +640,7 @@ export const DigitalMenuPage: React.FC<DigitalMenuPageProps> = ({
                         alt={category.title}
                         className="w-full h-full object-cover"
                         onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src = './images/food/hero-veg-starters.jpg';
+                          (e.currentTarget as HTMLImageElement).src = './images/food/paneer-tikka.jpg';
                         }}
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black via-black/60 to-black/30" />
@@ -660,9 +667,18 @@ export const DigitalMenuPage: React.FC<DigitalMenuPageProps> = ({
                   /* 3-in-a-row on mobile, 4 on tablet, 6 on desktop */
                   <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-3.5">
                     {category.items.map((item) => {
+                      const variants = item.variants && item.variants.length > 0 ? item.variants : null;
                       const cartItem = cart[item.id];
-                      const qty = cartItem ? cartItem.quantity : 0;
+                      const qty = variants
+                        ? variants.reduce(
+                            (sum, v) => sum + (cart[getVariantItemId(item.id, v.label)]?.quantity || 0),
+                            0
+                          )
+                        : cartItem
+                        ? cartItem.quantity
+                        : 0;
                       const isSoldOut = item.isAvailable === false;
+                      const priceLabel = formatDishPriceLabel(item);
 
                       return (
                         <div
@@ -670,25 +686,25 @@ export const DigitalMenuPage: React.FC<DigitalMenuPageProps> = ({
                           className={`group rounded-xl sm:rounded-2xl border transition-all duration-200 overflow-hidden flex flex-col justify-between shadow-xs hover:shadow-md p-1.5 sm:p-2.5 ${
                             isSoldOut
                               ? 'bg-rose-950/20 border-rose-900/40 opacity-80'
+                              : qty > 0
+                              ? 'bg-zinc-800/90 border-gold-400/60 ring-1 ring-gold-400/30'
                               : 'bg-zinc-900/60 hover:bg-zinc-800/80 border-white/5 hover:border-gold-400/40'
                           }`}
                         >
                           {/* Square Thumbnail with overlays */}
                           <div className="relative aspect-square w-full rounded-lg sm:rounded-xl overflow-hidden bg-zinc-950">
-                            {item.image && (
-                              <img
-                                src={item.image}
-                                alt={item.name}
-                                loading="lazy"
-                                className={`w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ${
-                                  isSoldOut ? 'grayscale contrast-125' : ''
-                                }`}
-                                onError={(e) => {
-                                  (e.currentTarget as HTMLImageElement).src =
-                                    category.heroImage || './images/food/hero-veg-starters.jpg';
-                                }}
-                              />
-                            )}
+                            <img
+                              src={item.image || category.heroImage || './images/food/paneer-tikka.jpg'}
+                              alt={item.name}
+                              loading="lazy"
+                              className={`w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ${
+                                isSoldOut ? 'grayscale contrast-125' : ''
+                              }`}
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).src =
+                                  category.heroImage || './images/food/paneer-tikka.jpg';
+                              }}
+                            />
                             <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
 
                             {/* Dietary or Sold-Out Badge */}
@@ -721,13 +737,13 @@ export const DigitalMenuPage: React.FC<DigitalMenuPageProps> = ({
                                 {item.name}
                               </h3>
                               <div className="mt-1 flex items-baseline justify-between">
-                                <span className="font-mono text-xs sm:text-sm font-bold text-gold-300">
-                                  ₹{item.price}
+                                <span className="font-mono text-[11px] sm:text-xs font-bold text-gold-300">
+                                  {priceLabel}
                                 </span>
                               </div>
                             </div>
 
-                            {/* Add to Order / Stepper Button */}
+                            {/* Add to Order / Variant / Stepper Button */}
                             <div className="mt-1.5">
                               {isSoldOut ? (
                                 <button
@@ -737,6 +753,57 @@ export const DigitalMenuPage: React.FC<DigitalMenuPageProps> = ({
                                 >
                                   <span>[SOLD OUT]</span>
                                 </button>
+                              ) : variants ? (
+                                <div className="space-y-1">
+                                  {variants.map((variant) => {
+                                    const variantItem = resolveVariantMenuItem(item, variant);
+                                    const vQty = cart[variantItem.id]?.quantity || 0;
+                                    return (
+                                      <div
+                                        key={variant.label}
+                                        className={`flex items-center justify-between gap-1 rounded-lg px-1.5 py-0.5 border text-[10px] ${
+                                          vQty > 0
+                                            ? 'bg-gold-400/20 border-gold-400/60 text-white'
+                                            : 'bg-white/5 border-white/10 text-sand-200'
+                                        }`}
+                                      >
+                                        <span className="truncate font-medium">
+                                          {variant.label}{' '}
+                                          <span className="font-mono text-gold-300 font-bold">₹{variant.price}</span>
+                                        </span>
+                                        {vQty === 0 ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => addToCart(variantItem)}
+                                            className="px-1.5 py-0.5 rounded bg-white/15 hover:bg-gold-400 text-white hover:text-black font-bold shrink-0 cursor-pointer"
+                                          >
+                                            +
+                                          </button>
+                                        ) : (
+                                          <div className="flex items-center gap-1 shrink-0">
+                                            <button
+                                              type="button"
+                                              onClick={() => removeFromCart(variantItem.id)}
+                                              className="w-4 h-4 rounded bg-gold-400 text-black font-bold flex items-center justify-center cursor-pointer"
+                                              aria-label={`Decrease ${variant.label}`}
+                                            >
+                                              -
+                                            </button>
+                                            <span className="font-mono font-bold text-[10px]">{vQty}</span>
+                                            <button
+                                              type="button"
+                                              onClick={() => addToCart(variantItem)}
+                                              className="w-4 h-4 rounded bg-gold-400 text-black font-bold flex items-center justify-center cursor-pointer"
+                                              aria-label={`Increase ${variant.label}`}
+                                            >
+                                              +
+                                            </button>
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
                               ) : qty === 0 ? (
                                 <button
                                   type="button"
@@ -777,9 +844,18 @@ export const DigitalMenuPage: React.FC<DigitalMenuPageProps> = ({
                   /* Compact Classic Menu List View with Add Stepper */
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                     {category.items.map((item) => {
+                      const variants = item.variants && item.variants.length > 0 ? item.variants : null;
                       const cartItem = cart[item.id];
-                      const qty = cartItem ? cartItem.quantity : 0;
+                      const qty = variants
+                        ? variants.reduce(
+                            (sum, v) => sum + (cart[getVariantItemId(item.id, v.label)]?.quantity || 0),
+                            0
+                          )
+                        : cartItem
+                        ? cartItem.quantity
+                        : 0;
                       const isSoldOut = item.isAvailable === false;
+                      const priceLabel = formatDishPriceLabel(item);
 
                       return (
                         <div
@@ -791,20 +867,18 @@ export const DigitalMenuPage: React.FC<DigitalMenuPageProps> = ({
                           }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            {item.image && (
-                              <img
-                                src={item.image}
-                                alt={item.name}
-                                loading="lazy"
-                                className={`w-10 h-10 sm:w-12 sm:h-12 rounded-lg object-cover shrink-0 bg-zinc-950 ${
-                                  isSoldOut ? 'grayscale contrast-125' : ''
-                                }`}
-                                onError={(e) => {
-                                  (e.currentTarget as HTMLImageElement).src =
-                                    category.heroImage || './images/food/hero-veg-starters.jpg';
-                                }}
-                              />
-                            )}
+                            <img
+                              src={item.image || category.heroImage || './images/food/paneer-tikka.jpg'}
+                              alt={item.name}
+                              loading="lazy"
+                              className={`w-10 h-10 sm:w-12 sm:h-12 rounded-lg object-cover shrink-0 bg-zinc-950 ${
+                                isSoldOut ? 'grayscale contrast-125' : ''
+                              }`}
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).src =
+                                  category.heroImage || './images/food/paneer-tikka.jpg';
+                              }}
+                            />
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
                                 {renderDietaryBadge(item.dietary)}
@@ -822,12 +896,12 @@ export const DigitalMenuPage: React.FC<DigitalMenuPageProps> = ({
                                 ) : null}
                               </div>
                               <span className="font-mono text-xs sm:text-sm font-bold text-gold-300 block mt-0.5">
-                                ₹{item.price}
+                                {priceLabel}
                               </span>
                             </div>
                           </div>
 
-                          <div className="shrink-0 w-20">
+                          <div className={variants ? 'shrink-0 flex flex-wrap justify-end gap-1.5 max-w-[55%]' : 'shrink-0 w-20'}>
                             {isSoldOut ? (
                               <button
                                 type="button"
@@ -836,6 +910,43 @@ export const DigitalMenuPage: React.FC<DigitalMenuPageProps> = ({
                               >
                                 <span>[SOLD OUT]</span>
                               </button>
+                            ) : variants ? (
+                              variants.map((variant) => {
+                                const variantItem = resolveVariantMenuItem(item, variant);
+                                const vQty = cart[variantItem.id]?.quantity || 0;
+                                return vQty === 0 ? (
+                                  <button
+                                    key={variant.label}
+                                    type="button"
+                                    onClick={() => addToCart(variantItem)}
+                                    className="px-2 py-1 rounded-lg bg-white/10 hover:bg-gold-400 text-sand-200 hover:text-black text-[11px] font-semibold border border-white/10 transition-colors cursor-pointer"
+                                  >
+                                    + {variant.label} ₹{variant.price}
+                                  </button>
+                                ) : (
+                                  <div
+                                    key={variant.label}
+                                    className="px-1.5 py-0.5 rounded-lg bg-gold-400 text-black flex items-center gap-1.5 text-[11px] font-bold"
+                                  >
+                                    <span>{variant.label}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => removeFromCart(variantItem.id)}
+                                      className="w-4 h-4 flex items-center justify-center rounded hover:bg-black/15 cursor-pointer"
+                                    >
+                                      <Minus className="w-2.5 h-2.5" />
+                                    </button>
+                                    <span className="font-mono">{vQty}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => addToCart(variantItem)}
+                                      className="w-4 h-4 flex items-center justify-center rounded hover:bg-black/15 cursor-pointer"
+                                    >
+                                      <Plus className="w-2.5 h-2.5" />
+                                    </button>
+                                  </div>
+                                );
+                              })
                             ) : qty === 0 ? (
                               <button
                                 type="button"

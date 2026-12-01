@@ -11,6 +11,7 @@ import { Logger, LogEntry } from '../utils/logger';
 import { Capacitor } from '@capacitor/core';
 import { Search, Plus, Minus, Printer, Check, X, User, ChevronUp, ShoppingBag, Edit3, Bug, RefreshCw, Wifi, WifiOff, Monitor, Users, PlusCircle, TrendingUp, Receipt, Sliders, AlertTriangle, Calendar, Smartphone } from 'lucide-react';
 import { parseItemPrice } from '../utils/priceUtils';
+import { formatDishPriceLabel, getVariantItemId, resolveVariantMenuItem } from '../utils/menuVariants';
 import { OwnerInsights } from './OwnerInsights';
 import { HotelOperationsModal } from './HotelOperationsModal';
 import { BanquetCalendarModal } from './BanquetCalendarModal';
@@ -846,8 +847,17 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
   };
   const [liveMenuCategories, setLiveMenuCategories] = useState<MenuCategory[]>(() => {
     try {
-      const cached = localStorage.getItem('hotel_rj_menu_cache');
-      if (cached) return JSON.parse(cached);
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem('hotel_rj_menu_cache');
+        localStorage.removeItem('hotel_rj_menu_cache_v3');
+        localStorage.removeItem('hotel_rj_menu_cache_v4');
+        localStorage.removeItem('hotel_rj_menu_cache_v5');
+      }
+      const cached = localStorage.getItem('hotel_rj_menu_cache_v6');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
     } catch {}
     return MENU_CATEGORIES;
   });
@@ -1028,7 +1038,7 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
       category: 'custom-services',
       isCustom: true,
       description: 'Custom preparation or hotel service charge',
-      image: customDietary === 'non-veg' ? './images/food/chicken-curry.jpg' : './images/food/hero-veg-starters.jpg',
+      image: customDietary === 'non-veg' ? './images/food/chicken-curry.jpg' : './images/food/paneer-tikka.jpg',
     };
 
     triggerHaptic(35);
@@ -2327,9 +2337,15 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
               {/* 2 to 3 column cards with food photos */}
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">
                 {category.items.map((dish) => {
+                  const variants = dish.variants && dish.variants.length > 0 ? dish.variants : null;
                   const record = currentOrder.items[dish.id];
-                  const inCartQty = record?.quantity || 0;
-                  const priceNum = parseItemPrice(dish.price);
+                  const inCartQty = variants
+                    ? variants.reduce(
+                        (sum, v) => sum + (currentOrder.items[getVariantItemId(dish.id, v.label)]?.quantity || 0),
+                        0
+                      )
+                    : record?.quantity || 0;
+                  const priceLabel = formatDishPriceLabel(dish);
                   const isSoldOut = dish.isAvailable === false;
 
                   return (
@@ -2346,12 +2362,12 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
                       {/* Dish Thumbnail Image */}
                       <div className="relative w-full h-24 sm:h-28 rounded-xl overflow-hidden mb-2 bg-zinc-950 shrink-0">
                         <img
-                          src={dish.image || './images/food/hero-veg-starters.jpg'}
+                          src={dish.image || category.heroImage || './images/food/paneer-tikka.jpg'}
                           alt={dish.name}
                           className={`w-full h-full object-cover ${isSoldOut ? 'grayscale contrast-125' : ''}`}
                           loading="lazy"
                           onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = './images/food/hero-veg-starters.jpg';
+                            (e.currentTarget as HTMLImageElement).src = category.heroImage || './images/food/paneer-tikka.jpg';
                           }}
                         />
 
@@ -2384,8 +2400,8 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
                         )}
 
                         {/* Price Badge */}
-                        <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/85 backdrop-blur-xs font-mono text-xs font-bold text-amber-300 shadow">
-                          ₹{priceNum}
+                        <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/85 backdrop-blur-xs font-mono text-[11px] font-bold text-amber-300 shadow">
+                          {priceLabel}
                         </span>
 
                         {/* Active Quantity Badge Overlay */}
@@ -2401,8 +2417,8 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
                         {dish.name}
                       </h4>
 
-                      {/* Cooking Note Button / Display */}
-                      {inCartQty > 0 ? (
+                      {/* Cooking Note Button / Display (single-price dishes) */}
+                      {!variants && inCartQty > 0 ? (
                         <button
                           type="button"
                           onClick={() => openNoteEditor(dish.id, dish.name, record?.notes)}
@@ -2416,7 +2432,7 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
                         </button>
                       ) : null}
 
-                      {/* Stepper Buttons */}
+                      {/* Stepper / Variant Option Selector Buttons */}
                       <div className="mt-2 pt-2 border-t border-white/5 flex items-center justify-between gap-1">
                         {isSoldOut ? (
                           <button
@@ -2430,6 +2446,82 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
                             <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
                             <span>[SOLD OUT]</span>
                           </button>
+                        ) : variants ? (
+                          <div className="w-full space-y-1">
+                            {variants.map((variant) => {
+                              const variantItem = resolveVariantMenuItem(dish, variant);
+                              const vRecord = currentOrder.items[variantItem.id];
+                              const vQty = vRecord?.quantity || 0;
+                              return (
+                                <div
+                                  key={variant.label}
+                                  className={`flex items-center justify-between gap-1 rounded-lg px-1.5 py-1 border transition-colors ${
+                                    vQty > 0
+                                      ? 'bg-amber-400/15 border-amber-400/50'
+                                      : 'bg-white/5 border-white/10'
+                                  }`}
+                                >
+                                  <div className="min-w-0 flex items-center gap-1">
+                                    {variant.dietary && (
+                                      <span
+                                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                          variant.dietary === 'veg' ? 'bg-emerald-400' : 'bg-rose-400'
+                                        }`}
+                                      />
+                                    )}
+                                    <span className="text-[10px] font-semibold text-sand-200 truncate">
+                                      {variant.label}
+                                    </span>
+                                    <span className="font-mono text-[10px] font-bold text-amber-300 shrink-0">
+                                      ₹{variant.price}
+                                    </span>
+                                  </div>
+                                  {vQty > 0 ? (
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() => openNoteEditor(variantItem.id, variantItem.name, vRecord?.notes)}
+                                        className={`p-1 rounded ${
+                                          vRecord?.notes ? 'bg-amber-400/30 text-amber-200' : 'text-sand-400 hover:text-amber-300'
+                                        }`}
+                                        title={vRecord?.notes || 'Add cooking note'}
+                                      >
+                                        <Edit3 className="w-2.5 h-2.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveItem(variantItem.id)}
+                                        className="w-6 h-6 rounded bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90"
+                                        aria-label={`Decrease ${variant.label}`}
+                                      >
+                                        <Minus className="w-3 h-3" />
+                                      </button>
+                                      <span className="font-mono text-[11px] font-black text-white min-w-[14px] text-center">
+                                        {vQty}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleAddItem(variantItem)}
+                                        className="w-6 h-6 rounded bg-amber-400 text-black flex items-center justify-center active:scale-90"
+                                        aria-label={`Increase ${variant.label}`}
+                                      >
+                                        <Plus className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleAddItem(variantItem)}
+                                      className="px-2 py-1 rounded-md bg-white/10 hover:bg-amber-400 hover:text-black text-white text-[10px] font-bold flex items-center gap-0.5 shrink-0 active:scale-95 transition-all"
+                                    >
+                                      <Plus className="w-2.5 h-2.5" />
+                                      <span>Add</span>
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
                         ) : inCartQty > 0 ? (
                           <>
                             <button

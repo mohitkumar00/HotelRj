@@ -1,10 +1,24 @@
 import React from 'react';
-import { X } from 'lucide-react';
-import { MenuCategory, DietaryType } from '../../types';
+import { Plus, Trash2, X } from 'lucide-react';
+import { MenuCategory, DietaryType, MenuItemVariant } from '../../types';
+
+export interface EditableDishState {
+  id?: string;
+  originalId?: string;
+  categoryId?: string;
+  name: string;
+  hindiName?: string;
+  price: number;
+  variants?: MenuItemVariant[];
+  dietary: DietaryType;
+  isAvailable: boolean;
+  popular: boolean;
+  description?: string;
+}
 
 export interface EditDishModalProps {
-  editingDish: { id?: string; categoryId?: string; name: string; hindiName?: string; price: number; dietary: DietaryType; isAvailable: boolean; popular: boolean; description?: string; };
-  setEditingDish: React.Dispatch<React.SetStateAction<{ id?: string; categoryId?: string; name: string; hindiName?: string; price: number; dietary: DietaryType; isAvailable: boolean; popular: boolean; description?: string; } | null>>;
+  editingDish: EditableDishState;
+  setEditingDish: React.Dispatch<React.SetStateAction<EditableDishState | null>>;
   handleSaveDish: (e: React.FormEvent) => Promise<void>;
   menuCategories: MenuCategory[];
 }
@@ -115,6 +129,74 @@ export const EditDishModal: React.FC<EditDishModalProps> = ({
             />
             <span>⭐ Mark Popular</span>
           </label>
+        </div>
+
+        {/* Portion / Style Variants (Half/Full, Dry/Gravy, etc.) */}
+        <div className="pt-2 border-t border-slate-800 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-slate-400 font-semibold">
+              Options / Variants (e.g. Half / Full, Dry / Gravy)
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setEditingDish({
+                  ...editingDish,
+                  variants: [
+                    ...(editingDish.variants || []),
+                    { label: editingDish.variants?.length ? 'Full' : 'Half', price: editingDish.price || 0 },
+                  ],
+                })
+              }
+              className="text-[11px] px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold flex items-center gap-1"
+            >
+              <Plus className="w-3 h-3" /> Add Option
+            </button>
+          </div>
+          {editingDish.variants && editingDish.variants.length > 0 && (
+            <div className="space-y-1.5 max-h-36 overflow-y-auto">
+              {editingDish.variants.map((v, idx) => (
+                <div key={idx} className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={v.label}
+                    onChange={(e) => {
+                      const next = [...(editingDish.variants || [])];
+                      next[idx] = { ...next[idx], label: e.target.value };
+                      setEditingDish({ ...editingDish, variants: next });
+                    }}
+                    placeholder="Half / Full"
+                    className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    value={v.price}
+                    onChange={(e) => {
+                      const next = [...(editingDish.variants || [])];
+                      next[idx] = { ...next[idx], price: Number(e.target.value) || 0 };
+                      setEditingDish({
+                        ...editingDish,
+                        price: idx === 0 ? Number(e.target.value) || 0 : editingDish.price,
+                        variants: next,
+                      });
+                    }}
+                    className="w-24 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = (editingDish.variants || []).filter((_, i) => i !== idx);
+                      setEditingDish({ ...editingDish, variants: next });
+                    }}
+                    className="p-1.5 text-slate-400 hover:text-rose-400"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-800">

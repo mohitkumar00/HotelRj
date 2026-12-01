@@ -24,7 +24,8 @@ import {
   UserPlus,
   Receipt,
 } from 'lucide-react';
-import { MenuCategory, MenuItem, HotelRoomRecord, TableConfigItem, DietaryType } from '../types';
+import { MenuCategory, MenuItem, MenuItemVariant, HotelRoomRecord, TableConfigItem, DietaryType } from '../types';
+import { formatDishPriceLabel } from '../utils/menuVariants';
 import {
   fetchMenuApi,
   toggleDishAvailabilityApi,
@@ -100,6 +101,7 @@ export const HotelOperationsModal: React.FC<HotelOperationsModalProps> = ({
     isAvailable: boolean;
     popular: boolean;
     description?: string;
+    variants?: MenuItemVariant[];
   } | null>(null);
 
   // Rooms state
@@ -705,7 +707,7 @@ export const HotelOperationsModal: React.FC<HotelOperationsModalProps> = ({
                                 )}
                               </div>
                               <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5">
-                                <span className="font-mono text-amber-400 font-bold">₹{dish.price}</span>
+                                <span className="font-mono text-amber-400 font-bold">{formatDishPriceLabel(dish)}</span>
                                 <span>•</span>
                                 <span className="text-slate-500">{dish.categoryTitle}</span>
                               </div>
@@ -751,6 +753,7 @@ export const HotelOperationsModal: React.FC<HotelOperationsModalProps> = ({
                                   isAvailable: dish.isAvailable !== false,
                                   popular: !!dish.popular,
                                   description: dish.description || '',
+                                  variants: dish.variants ? dish.variants.map((v) => ({ ...v })) : undefined,
                                 })
                               }
                               className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition"

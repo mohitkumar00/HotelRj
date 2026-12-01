@@ -66,11 +66,18 @@ export interface BookingDetails {
 
 export type DietaryType = 'veg' | 'non-veg' | 'egg';
 
+export interface MenuItemVariant {
+  label: string;
+  price: number;
+  dietary?: DietaryType;
+}
+
 export interface MenuItem {
   id: string;
   name: string;
   hindiName?: string;
   price: number | string;
+  variants?: MenuItemVariant[];
   dietary: DietaryType;
   category: string;
   popular?: boolean;

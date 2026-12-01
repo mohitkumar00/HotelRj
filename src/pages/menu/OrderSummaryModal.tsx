@@ -244,7 +244,7 @@ export const OrderSummaryModal: React.FC<OrderSummaryModalProps> = ({
                           alt={ci.item.name}
                           className="w-11 h-11 rounded-lg object-cover shrink-0 bg-zinc-950"
                           onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = './images/food/hero-veg-starters.jpg';
+                            (e.currentTarget as HTMLImageElement).src = './images/food/paneer-tikka.jpg';
                           }}
                         />
                       )}

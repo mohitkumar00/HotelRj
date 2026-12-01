@@ -876,7 +876,7 @@ class SupabaseCloudSync {
           allDishes.push({
             id: item.id,
             category_id: cat.id,
-            category_title: cat.name,
+            category_title: cat.title || cat.name || cat.id,
             name: item.name,
             hindi_name: item.hindiName || null,
             price: Number(item.price) || 0,
@@ -884,6 +884,7 @@ class SupabaseCloudSync {
             image: item.image || null,
             is_available: item.isAvailable !== false,
             popular: !!item.popular,
+            variants: Array.isArray(item.variants) && item.variants.length > 0 ? item.variants : [],
             description: item.description || null,
             updated_at: new Date().toISOString(),
           });

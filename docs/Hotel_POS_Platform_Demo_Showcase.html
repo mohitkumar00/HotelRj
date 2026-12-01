@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hotel & Restaurant POS Suite — Interactive Feature Showcase</title>
+  <style>
+    :root {
+      --bg: #090b0f;
+      --surface: #12161f;
+      --surface-2: #181d28;
+      --border: #262d3d;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --gold: #eab308;
+      --gold-soft: rgba(234, 179, 8, 0.14);
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --sky: #38bdf8;
+      --rose: #f43f5e;
+      --purple: #a855f7;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      background: radial-gradient(circle at top right, #1b1710 0%, var(--bg) 42%);
+      color: var(--text);
+      line-height: 1.55;
+    }
+
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 24px 20px 64px;
+    }
+
+    /* Top Toolbar */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      background: rgba(18, 22, 31, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      margin-bottom: 24px;
+      position: sticky;
+      top: 12px;
+      z-index: 40;
+      backdrop-filter: blur(10px);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-badge {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #f59e0b, #b45309);
+      color: #090b0f;
+      font-weight: 900;
+      display: grid;
+      place-items: center;
+      font-size: 15px;
+    }
+
+    .brand-title {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+      color: #fef08a;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .client-input {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 12px;
+      border-radius: 10px;
+      font-size: 12px;
+      width: 210px;
+    }
+
+    .client-input:focus {
+      outline: none;
+      border-color: var(--gold);
+    }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .btn:hover { border-color: #4b5563; }
+
+    .btn-gold {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #090b0f;
+      border: none;
+    }
+
+    .btn-gold:hover { filter: brightness(1.08); }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(145deg, rgba(234, 179, 8, 0.08), rgba(18, 22, 31, 0.95) 55%);
+      border: 1px solid rgba(234, 179, 8, 0.28);
+      border-radius: 24px;
+      padding: 34px 28px;
+      margin-bottom: 26px;
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.7px;
+      text-transform: uppercase;
+      background: var(--gold-soft);
+      color: #fde047;
+      border: 1px solid rgba(234, 179, 8, 0.35);
+      margin-bottom: 12px;
+    }
+
+    h1 {
+      font-size: clamp(26px, 4vw, 38px);
+      line-height: 1.15;
+      margin-bottom: 10px;
+      font-weight: 800;
+    }
+
+    .hero p {
+      color: #d1d5db;
+      max-width: 780px;
+      font-size: 15px;
+      margin-bottom: 20px;
+    }
+
+    .surface-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }
+
+    .surface-card {
+      background: rgba(9, 11, 15, 0.75);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+    }
+
+    .surface-card .tag {
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--gold);
+      margin-bottom: 4px;
+    }
+
+    .surface-card h3 {
+      font-size: 14px;
+      margin-bottom: 4px;
+    }
+
+    .surface-card p {
+      font-size: 12px;
+      color: var(--muted);
+      margin: 0;
+    }
+
+    /* Section Headings */
+    .section-head {
+      margin: 30px 0 14px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .section-head h2 {
+      font-size: 22px;
+      font-weight: 800;
+    }
+
+    .section-head span {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* Interactive Tabs */
+    .tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    .tab-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 10px 15px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .tab-btn.active {
+      background: var(--gold);
+      color: #090b0f;
+      border-color: var(--gold);
+    }
+
+    .panel {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 22px;
+      animation: fadeIn 0.2s ease;
+    }
+
+    .panel.active { display: grid; grid-template-columns: 1.05fr 1fr; gap: 20px; }
+
+    @media (max-width: 860px) {
+      .panel.active { grid-template-columns: 1fr; }
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .feature-info h3 {
+      font-size: 20px;
+      margin-bottom: 8px;
+      color: #fef08a;
+    }
+
+    .feature-info p {
+      font-size: 13.5px;
+      color: #d1d5db;
+      margin-bottom: 14px;
+    }
+
+    .checklist {
+      list-style: none;
+      display: grid;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .checklist li {
+      font-size: 13px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 9px 12px;
+      border-radius: 10px;
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+    }
+
+    .check-dot {
+      color: var(--emerald);
+      font-weight: 900;
+      flex-shrink: 0;
+    }
+
+    /* Interactive Demo Widget Box */
+    .demo-box {
+      background: #0a0d12;
+      border: 1px solid #2b3446;
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .demo-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gold);
+    }
+
+    .mini-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .table-tile {
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      cursor: pointer;
+      text-align: left;
+      color: var(--text);
+      font-size: 12px;
+      transition: transform 0.1s;
+    }
+
+    .table-tile:hover { transform: translateY(-1px); }
+    .table-tile.vacant { border-color: #374151; }
+    .table-tile.active-tbl { border-color: var(--emerald); background: var(--emerald-soft); }
+    .table-tile.kot { border-color: var(--gold); background: var(--gold-soft); }
+    .table-tile.billed { border-color: var(--purple); background: rgba(168, 85, 247, 0.15); }
+
+    .status-badge {
+      display: inline-block;
+      font-size: 9.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      padding: 2px 6px;
+      border-radius: 999px;
+      margin-top: 4px;
+    }
+
+    .receipt-mock {
+      background: #ffffff;
+      color: #000000;
+      font-family: Arial, sans-serif;
+      font-weight: 700;
+      font-size: 11px;
+      padding: 12px;
+      border-radius: 8px;
+      max-width: 260px;
+      margin: 0 auto;
+      width: 100%;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+    }
+
+    .receipt-line {
+      display: flex;
+      justify-content: space-between;
+      margin: 3px 0;
+    }
+
+    .receipt-hr {
+      border-top: 1.5px dashed #000;
+      margin: 6px 0;
+    }
+
+    /* Architecture Flow */
+    .arch-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 14px;
+    }
+
+    .arch-step {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      position: relative;
+    }
+
+    .step-num {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--gold-soft);
+      color: var(--gold);
+      border: 1px solid rgba(234, 179, 8, 0.35);
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+      font-size: 13px;
+      margin-bottom: 10px;
+    }
+
+    .arch-step h4 { font-size: 14px; margin-bottom: 5px; }
+    .arch-step p { font-size: 12.5px; color: var(--muted); }
+
+    /* Capabilities Matrix */
+    .cap-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+      margin-top: 14px;
+    }
+
+    .cap-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+    }
+
+    .cap-card h4 {
+      font-size: 14px;
+      color: #fde68a;
+      margin-bottom: 6px;
+    }
+
+    .cap-card p {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+    }
+
+    .kpi small { font-size: 10px; color: var(--muted); display: block; }
+    .kpi strong { font-size: 16px; color: var(--text); }
+
+    .toggle-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+    }
+
+    .sold-out-pill {
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 10px;
+      font-weight: 800;
+      cursor: pointer;
+      border: none;
+    }
+
+    .calc-input {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+    }
+
+    .footer-cta {
+      margin-top: 32px;
+      padding: 22px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(18, 22, 31, 0.95));
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+    }
+
+    @media print {
+      body { background: #fff; color: #111; }
+      .topbar, .tabs { display: none !important; }
+      .panel { display: grid !important; page-break-inside: avoid; margin-bottom: 16px; background: #fff; border-color: #ddd; }
+      .hero, .arch-step, .cap-card, .demo-box, .checklist li { background: #fff !important; color: #111 !important; border-color: #ccc !important; }
+      h1, h2, h3, h4, strong { color: #000 !important; }
+      p, small, span { color: #333 !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Sticky Header -->
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-badge">POS</div>
+        <div>
+          <div class="brand-title" id="brandHeading">Smart Hotel & Restaurant POS Suite</div>
+          <div class="brand-sub">Interactive Product Demo & Workflow Guide (Offline Showcase)</div>
+        </div>
+      </div>
+      <div class="toolbar-actions">
+        <input
+          type="text"
+          id="clientNameInput"
+          class="client-input"
+          placeholder="Personalize for client (e.g. Royal Inn)..."
+        />
+        <button class="btn btn-gold" onclick="window.print()">Print / Save PDF Brochure</button>
+      </div>
+    </div>
+
+    <!-- Hero -->
+    <section class="hero">
+      <div class="pill">All-in-One Hospitality Platform</div>
+      <h1>One System for <span id="heroClientName">Your Hotel, Restaurant & Banquet</span></h1>
+      <p>
+        Built specifically for Indian hotels and restaurants: zero-downtime billing over local Wi-Fi even if the internet drops, instant Waiter phone ordering, contactless QR menu, room & short-stay billing, banquet calendar, staff attendance & payroll, and anti-theft Owner Insights.
+      </p>
+
+      <div class="surface-grid">
+        <div class="surface-card">
+          <div class="tag">1. Windows Desktop</div>
+          <h3>Counter POS & Sync Hub</h3>
+          <p>Primary cash counter app with local database backup, silent 58mm/80mm thermal printing, and Wi-Fi sync server.</p>
+        </div>
+        <div class="surface-card">
+          <div class="tag">2. Android / Mobile</div>
+          <h3>Waiter Handheld POS</h3>
+          <p>Waiters take table, parcel & room-service orders from Android APK or phone browser — zero logins required.</p>
+        </div>
+        <div class="surface-card">
+          <div class="tag">3. Guest Smartphone</div>
+          <h3>Website & Live QR Menu</h3>
+          <p>Tabletop QR menu synced with Kitchen "Sold Out" status, dish photos, veg/non-veg filters & cart summary.</p>
+        </div>
+        <div class="surface-card">
+          <div class="tag">4. Remote Cloud</div>
+          <h3>Owner Insights Portal</h3>
+          <p>Check today's Cash/UPI collections, Net Profit, rooms, staff payroll, and void logs from anywhere on 4G/5G.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Feature Explorer -->
+    <div class="section-head">
+      <h2>Interactive Feature Walkthrough</h2>
+      <span>Click any module below to explore capabilities and test the live preview</span>
+    </div>
+
+    <div class="tabs" id="featureTabs">
+      <button class="tab-btn active" data-tab="pos">1. Waiter & Counter POS</button>
+      <button class="tab-btn" data-tab="menu">2. QR Menu & Kitchen 86</button>
+      <button class="tab-btn" data-tab="rooms">3. Rooms & Short-Stay Billing</button>
+      <button class="tab-btn" data-tab="banquet">4. Banquet Calendar</button>
+      <button class="tab-btn" data-tab="staff">5. Staff, Attendance & Payroll</button>
+      <button class="tab-btn" data-tab="owner">6. Owner Insights & Anti-Theft</button>
+    </div>
+
+    <!-- TAB 1: POS -->
+    <div class="panel active" id="tab-pos">
+      <div class="feature-info">
+        <h3>Waiter Handhelds + Counter POS</h3>
+        <p>Waiters punch orders directly at the table; the Counter PC updates in real time over local Wi-Fi and prints KOTs & bills silently.</p>
+        <ul class="checklist">
+          <li><span class="check-dot">✓</span><span><strong>Visual Floor Map:</strong> Color-coded Dining, Takeaway/Parcel, Lawn, and Banquet slots.</span></li>
+          <li><span class="check-dot">✓</span><span><strong>Ultra-Fast Search:</strong> Search by dish name, Hindi phonetic name, price, or shortcut acronyms (e.g. <code>cmc</code>).</span></li>
+          <li><span class="check-dot">✓</span><span><strong>Incremental KOT Firing:</strong> Adding more items to an occupied table prints <em>only the new dishes</em> to the kitchen.</span></li>
+          <li><span class="check-dot">✓</span><span><strong>Custom Weight Cooking:</strong> Built-in support for custom making charges (e.g. ₹180/kg customer-supplied meat/fish).</span></li>
+          <li><span class="check-dot">✓</span><span><strong>Split Payments & Discounts:</strong> Accept Cash + UPI partial splits, optional GST, and thermal 58mm/80mm printing.</span></li>
+        </ul>
+      </div>
+
+      <div class="demo-box">
+        <div class="demo-header">
+          <span>Interactive Demo: Click a Table to Preview State</span>
+          <span>Wi-Fi Sync: Active</span>
+        </div>
+        <div class="mini-grid" id="posTableGrid">
+          <button class="table-tile active-tbl" onclick="selectPosDemo('T-1','Active Dining','₹640 • 3 Items')">
+            <strong>Table 1</strong>
+            <div><span class="status-badge" style="background:var(--emerald-soft);color:var(--emerald)">Active</span></div>
+          </button>
+          <button class="table-tile kot" onclick="selectPosDemo('T-2','KOT Fired','₹1,280 • Cooking')">
+            <strong>Table 2</strong>
+            <div><span class="status-badge" style="background:var(--gold-soft);color:var(--gold)">KOT Sent</span></div>
+          </button>
+          <button class="table-tile billed" onclick="selectPosDemo('Parcel 1','Billed','₹420 • Cash+UPI')">
+            <strong>Parcel 1</strong>
+            <div><span class="status-badge" style="background:rgba(168,85,247,0.2);color:#d8b4fe">Billed</span></div>
+          </button>
+        </div>
+        <div class="receipt-mock" id="posReceiptPreview">
+          <div style="text-align:center;font-weight:900;font-size:13px;" class="dyn-hotel-name">SMART HOTEL &amp; RESTAURANT</div>
+          <div style="text-align:center;font-size:10px;">58mm Bold High-Contrast Thermal Slip</div>
+          <div class="receipt-hr"></div>
+          <div class="receipt-line"><span>Table: <strong id="demoTblName">T-1</strong></span><span id="demoTblStatus">Active Dining</span></div>
+          <div class="receipt-line"><span>2x Paneer Butter Masala</span><span>₹520.00</span></div>
+          <div class="receipt-line"><span>3x Butter Naan</span><span>₹120.00</span></div>
+          <div class="receipt-hr"></div>
+          <div class="receipt-line" style="font-size:13px;font-weight:900;"><span>TOTAL</span><span id="demoTblTotal">₹640.00</span></div>
+          <div style="text-align:center;margin-top:6px;font-size:10px;" id="demoTblNote">Tap a table above to inspect</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: QR MENU & 86 -->
+    <div class="panel" id="tab-menu">
+      <div class="feature-info">
+        <h3>Digital QR Menu & Live "Kitchen 86" Sold-Out</h3>
+        <p>Guests scan a tabletop QR code on their own phone—no app download needed. When a dish runs out in the kitchen, one tap hides/locks it everywhere.</p>
+        <ul class="checklist">
+          <li><span class="check-dot">✓</span><span><strong>200+ Dish Visual Menu:</strong> High-resolution dish photos, Veg / Non-Veg / Egg filters, and Best Seller badges.</span></li>
+          <li><span class="check-dot">✓</span><span><strong>Real-Time Sold-Out Sync:</strong> Kitchen marks an item Sold Out -> Waiter phones and Guest QR menu block it immediately.</span></li>
+          <li><span class="check-dot">✓</span><span><strong>Price & Menu Editor:</strong> Manager can add new dishes, update prices, or rename categories anytime with PIN lock.</span></li>
+          <li><span class="check-dot">✓</span><span><strong>Guest Cart & PDF Summary:</strong> Guests build their order list and share it directly or show to the waiter.</span></li>
+        </ul>
+      </div>
+
+      <div class="demo-box">
+        <div class="demo-header">
+          <span>Try Live Kitchen-86 Toggle</span>
+          <span>Syncs to Guest QR Menu</span>
+        </div>
+        <div id="kitchen86List" style="display:grid;gap:8px;">
+          <div class="toggle-row">
+            <span><strong>Paneer Tikka</strong> <small style="color:var(--muted)">(₹260)</small></span>
+            <button class="sold-out-pill" style="background:var(--emerald);color:#000" onclick="toggleDish86(this)">IN STOCK</button>
+          </div>
+          <div class="toggle-row">
+            <span><strong>Chicken Dum Biryani</strong> <small style="color:var(--muted)">(₹280)</small></span>
+            <button class="sold-out-pill" style="background:var(--rose);color:#fff" onclick="toggleDish86(this)">SOLD OUT [86]</button>
+          </div>
+          <div class="toggle-row">
+            <span><strong>Dal Makhani</strong> <small style="color:var(--muted)">(₹220)</small></span>
+            <button class="sold-out-pill" style="background:var(--emerald);color:#000" onclick="toggleDish86(this)">IN STOCK</button>
+          </div>
+        </div>
+        <p style="font-size:11.5px;color:var(--muted);">Click any badge above to simulate how kitchen staff toggle availability in real time.</p>
+      </div>
+    </div>
+
+    <!-- TAB 3: ROOMS -->
+    <div class="panel" id="tab-rooms">
+      <div class="feature-info">
+        <h3>Rooms Front Desk, Short-Stay (2–3 hrs) & Checkout Billing</h3>
+        <p>Full guest check-in, custom pricing for short day-use stays, extra charges (extra bed/laundry), and instant checkout invoicing.</p>
+        <ul class="checklist">
+          <li><span class="check-dot">✓</span><span><strong>Nightly + Short-Stay (2–3 hrs):</strong> Charge standard nightly tariff (editable) or switch to a custom short-stay rate.</span></li>
+          <li><span class="check-dot">✓</span><span><strong>No GST by Default (Optional Toggle):</strong> Clean retail room invoices with optional 5% / 12% / 18% GST when requested.</span></li>
+          <li><span class="check-dot">✓</span><span><strong>Advance & Balance Tracking:</strong> Records check-in advance, deducts it from balance due, and splits Cash/UPI accurately at checkout.</span></li>
+          <li><span class="check-dot">✓</span><span><strong>Auto Housekeeping Turnaround:</strong> Checkout marks the room <em>Dirty</em> for cleaning, saves revenue under Owner Insights (Rooms), and prints/shares on WhatsApp.</span></li>
+        </ul>
+      </div>
+
+      <div class="demo-box">
+        <div class="demo-header">
+          <span>Interactive Room Tariff Calculator</span>
+          <span>Department: Rooms</span>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;">
+          <div>
+            <label style="color:var(--muted);font-size:11px;">Stay Mode</label>
+            <select id="demoStayMode" class="calc-input" onchange="recalcRoomDemo()">
+              <option value="nightly">Nightly Stay (₹1,600/night)</option>
+              <option value="short">Short Stay (2–3 hrs Custom)</option>
+            </select>
+          </div>
+          <div>
+            <label style="color:var(--muted);font-size:11px;" id="demoRoomQtyLabel">Nights / Custom ₹</label>
+            <input id="demoRoomVal" type="number" value="2" class="calc-input" oninput="recalcRoomDemo()" />
+          </div>
+          <div>
+            <label style="color:var(--muted);font-size:11px;">Extra Bed / Charges (₹)</label>
+            <input id="demoRoomExtra" type="number" value="300" class="calc-input" oninput="recalcRoomDemo()" />
+          </div>
+          <div>
+            <label style="color:var(--muted);font-size:11px;">Advance Paid (₹)</label>
+            <input id="demoRoomAdv" type="number" value="1000" class="calc-input" oninput="recalcRoomDemo()" />
+          </div>
+        </div>
+        <div class="kpi-row">
+          <div class="kpi"><small>Total Room Revenue (At Checkout)</small><strong id="demoRoomTotal">₹3,500</strong></div>
+          <div class="kpi"><small>Balance Due at Checkout</small><strong id="demoRoomBal" style="color:var(--emerald)">₹2,500</strong></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: BANQUET -->
+    <div class="panel" id="tab-banquet">
+      <div class="feature-info">
+        <h3>Banquet & Event Calendar</h3>
+        <p>Manage Hall, Garden Lawn, and Full-Property bookings for weddings, birthdays, and conferences with built-in double-booking protection.</p>
+        <ul class="checklist">
+          <li><span class="check-dot">✓</span><span><strong>Automatic Conflict Prevention:</strong> Blocks overlapping Lunch, Dinner, Full-Day, or Custom-Hour bookings on the same venue.</span></li>
+          <li><span class="check-dot">✓</span><span><strong>Advance & Balance Ledger:</strong> Track quotation amount, advance received (Cash/UPI/Card/Bank), and balance due.</span></li>
+          <li><span class="check-dot">✓</span><span><strong>1-Click WhatsApp Confirmation:</strong> Generates a formatted reservation confirmation message ready to send to the host.</span></li>
+        </ul>
+      </div>
+
+      <div class="demo-box">
+        <div class="demo-header">
+          <span>Sample Banquet Schedule & Conflict Guard</span>
+          <span>3 Venues</span>
+        </div>
+        <div class="toggle-row">
+          <div>
+            <strong>Banquet Hall 1 (AC) • Dinner</strong>
+            <div style="font-size:11px;color:var(--muted)">Birthday Party (80 Guests) • Adv: ₹15,000</div>
+          </div>
+          <span class="status-badge" style="background:var(--emerald-soft);color:var(--emerald)">Confirmed</span>
+        </div>
+        <div class="toggle-row">
+          <div>
+            <strong>Garden Lawn • Full Day</strong>
+            <div style="font-size:11px;color:var(--muted)">Wedding Reception (250 Guests) • Adv: ₹45,000</div>
+          </div>
+          <span class="status-badge" style="background:var(--gold-soft);color:var(--gold)">Booked</span>
+        </div>
+        <div style="padding:10px;border-radius:10px;background:rgba(244,63,94,0.12);border:1px solid rgba(244,63,94,0.35);font-size:12px;color:#fda4af;">
+          <strong>Conflict Guard Active:</strong> Attempting to book <em>Combined / Full Property</em> on the same date is automatically blocked with conflict details.
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 5: STAFF & PAYROLL -->
+    <div class="panel" id="tab-staff">
+      <div class="feature-info">
+        <h3>Staff Directory, Daily Attendance & Payroll</h3>
+        <p>Replace paper attendance registers and manual <em>kharchi</em> notebooks with a 1-minute daily muster roll and automated monthly payroll.</p>
+        <ul class="checklist">
+          <li><span class="check-dot">✓</span><span><strong>1-Minute Muster Roll:</strong> Bulk <em>"Mark All Unmarked Present"</em> button + Present, Half-Day, Absent, Week-Off, Paid Leave & Overtime hours.</span></li>
+          <li><span class="check-dot">✓</span><span><strong>Advances (Kharchi) & Safeguards:</strong> Warns if an advance exceeds earned salary to date, with opt-in sync to Daily Expenses.</span></li>
+          <li><span class="check-dot">✓</span><span><strong>Auto Payroll & Month Locking:</strong> Prorates monthly salaries by actual calendar days (and supports daily-wage staff), then locks settled months.</span></li>
+          <li><span class="check-dot">✓</span><span><strong>58mm Slip & WhatsApp Payslip:</strong> Print thermal salary vouchers or share itemized salary slips on WhatsApp.</span></li>
+        </ul>
+      </div>
+
+      <div class="demo-box">
+        <div class="demo-header">
+          <span>Sample Monthly Payroll Snapshot</span>
+          <span>PIN-Protected</span>
+        </div>
+        <div class="toggle-row">
+          <div><strong>Ramesh (Captain)</strong><div style="font-size:11px;color:var(--muted)">26P • 4 Week-Off • Adv: ₹2,000</div></div>
+          <strong style="color:var(--emerald)">Net: ₹13,000</strong>
+        </div>
+        <div class="toggle-row">
+          <div><strong>Vikram (Chef)</strong><div style="font-size:11px;color:var(--muted)">28P • 1 HD • OT 6h • Adv: ₹1,500</div></div>
+          <strong style="color:var(--emerald)">Net: ₹17,750</strong>
+        </div>
+        <div class="toggle-row">
+          <div><strong>Suresh (Banquet Helper)</strong><div style="font-size:11px;color:var(--muted)">Daily Wage (12d × ₹600)</div></div>
+          <strong style="color:var(--gold)">Net: ₹7,200</strong>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 6: OWNER INSIGHTS -->
+    <div class="panel" id="tab-owner">
+      <div class="feature-info">
+        <h3>Owner Insights & Anti-Theft Control</h3>
+        <p>Complete business visibility from your phone or counter PC—with strict PIN lockout and tamper-proof audit logs.</p>
+        <ul class="checklist">
+          <li><span class="check-dot">✓</span><span><strong>Department Granularity:</strong> Track Restaurant, Rooms, and Banquet revenues separately across Today, Yesterday, 7 Days, Month, or Year.</span></li>
+          <li><span class="check-dot">✓</span><span><strong>True Net Profit:</strong> Gross Revenue minus Daily Expenses (<em>kharchi</em>), Staff Advances, and Settled Salaries.</span></li>
+          <li><span class="check-dot">✓</span><span><strong>Anti-Theft Audit Trail:</strong> Every post-KOT item void, cancelled bill, Kitchen 86 toggle, and payroll unlock requires a reason & Manager PIN.</span></li>
+          <li><span class="check-dot">✓</span><span><strong>1-Click Excel CSV & WhatsApp Digest:</strong> Export full spreadsheets or send the daily closing summary to your WhatsApp in one tap.</span></li>
+        </ul>
+      </div>
+
+      <div class="demo-box">
+        <div class="demo-header">
+          <span>Executive Daily Snapshot (Sample)</span>
+          <span>PIN Protected</span>
+        </div>
+        <div class="kpi-row">
+          <div class="kpi"><small>Gross Revenue</small><strong style="color:var(--gold)">₹42,850</strong></div>
+          <div class="kpi"><small>Net Profit</small><strong style="color:var(--emerald)">₹34,120</strong></div>
+          <div class="kpi"><small>Cash / UPI Split</small><strong>₹18.4k / ₹24.4k</strong></div>
+          <div class="kpi"><small>Anti-Theft Voids Logged</small><strong style="color:var(--rose)">2 Items (₹340)</strong></div>
+        </div>
+        <div style="font-size:11.5px;color:var(--muted);padding:8px 10px;background:var(--surface);border-radius:10px;border:1px solid var(--border);">
+          <strong>Security Highlights:</strong> Staff never manage passwords—owner pairs each device once and can revoke any lost phone remotely in one tap.
+        </div>
+      </div>
+    </div>
+
+    <!-- How It Works -->
+    <div class="section-head">
+      <h2>How It Works Behind the Scenes</h2>
+      <span>Designed for Indian broadband realities: fast local LAN + automatic cloud backup</span>
+    </div>
+
+    <div class="arch-grid">
+      <div class="arch-step">
+        <div class="step-num">1</div>
+        <h4>Waiter Phones Connect Over Wi-Fi</h4>
+        <p>Phones scan a one-time pairing QR code to connect directly to the Counter PC on port <code>5050</code>. Sub-second sync even with zero internet.</p>
+      </div>
+      <div class="arch-step">
+        <div class="step-num">2</div>
+        <h4>Counter PC Saves Locally First</h4>
+        <p>Every bill, KOT, room check-in, expense, and attendance mark is saved atomically to the Counter PC disk with an automatic backup copy.</p>
+      </div>
+      <div class="arch-step">
+        <div class="step-num">3</div>
+        <h4>Automatic 2-Way Cloud Sync</h4>
+        <p>Every 60 seconds (and on settlements), data syncs securely to Supabase Cloud using encrypted Windows DPAPI device tokens.</p>
+      </div>
+      <div class="arch-step">
+        <div class="step-num">4</div>
+        <h4>Owner Monitors Anywhere</h4>
+        <p>Owner opens the portal on 4G/5G to view live sales, expenses, room occupancy, staff attendance, or revoke a lost device.</p>
+      </div>
+    </div>
+
+    <!-- Why Hotel Owners Love It -->
+    <div class="section-head">
+      <h2>Why Hotels Choose This Suite</h2>
+      <span>Zero per-order commissions • Works offline • Built for Indian operations</span>
+    </div>
+
+    <div class="cap-grid">
+      <div class="cap-card">
+        <h4>Zero Internet? Billing Never Stops</h4>
+        <p>Unlike cloud-only POS systems that freeze when Wi-Fi broadband drops, your local Counter PC keeps waiters synced and printers running.</p>
+      </div>
+      <div class="cap-card">
+        <h4>No Expensive Hardware Lock-In</h4>
+        <p>Runs on any standard Windows 10/11 laptop/PC, existing Android phones (via APK or mobile browser), and standard 58mm/80mm USB or Bluetooth thermal printers.</p>
+      </div>
+      <div class="cap-card">
+        <h4>Complete Anti-Theft Accountability</h4>
+        <p>Waiters can never delete fired KOT items or cancel settled bills silently—every void or unlock requires Manager PIN and logs staff name, time & reason.</p>
+      </div>
+    </div>
+
+    <div class="footer-cta">
+      <div>
+        <strong style="font-size:16px;color:#fff;">Ready for a Live Hands-On Demo?</strong>
+        <p style="font-size:12.5px;color:var(--muted);margin-top:2px;">Ask to test live phone-to-counter KOT printing, short-stay room billing, or WhatsApp payslips right now.</p>
+      </div>
+      <button class="btn btn-gold" onclick="window.print()">Download / Print PDF Summary</button>
+    </div>
+  </div>
+
+  <script>
+    // Personalize hotel name for prospect meetings
+    const clientInput = document.getElementById('clientNameInput');
+    clientInput.addEventListener('input', () => {
+      const val = clientInput.value.trim();
+      document.getElementById('heroClientName').textContent = val || 'Your Hotel, Restaurant & Banquet';
+      document.getElementById('brandHeading').textContent = val ? `${val} — POS Suite` : 'Smart Hotel & Restaurant POS Suite';
+      document.querySelectorAll('.dyn-hotel-name').forEach((el) => {
+        el.textContent = (val || 'SMART HOTEL & RESTAURANT').toUpperCase();
+      });
+    });
+
+    // Tab switching
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.panel').forEach((p) => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    // POS demo preview
+    function selectPosDemo(table, status, totalNote) {
+      document.getElementById('demoTblName').textContent = table;
+      document.getElementById('demoTblStatus').textContent = status;
+      document.getElementById('demoTblNote').textContent = totalNote;
+      const amtMatch = totalNote.match(/₹[\d,]+/);
+      if (amtMatch) {
+        document.getElementById('demoTblTotal').textContent = amtMatch[0] + '.00';
+      }
+    }
+
+    // Kitchen 86 toggle demo
+    function toggleDish86(btn) {
+      const isSoldOut = btn.textContent.includes('SOLD OUT');
+      if (isSoldOut) {
+        btn.textContent = 'IN STOCK';
+        btn.style.background = 'var(--emerald)';
+        btn.style.color = '#000';
+      } else {
+        btn.textContent = 'SOLD OUT [86]';
+        btn.style.background = 'var(--rose)';
+        btn.style.color = '#fff';
+      }
+    }
+
+    // Room tariff calculator demo
+    function recalcRoomDemo() {
+      const mode = document.getElementById('demoStayMode').value;
+      const valInput = document.getElementById('demoRoomVal');
+      const label = document.getElementById('demoRoomQtyLabel');
+      if (mode === 'short') {
+        label.textContent = 'Custom Short-Stay Price (₹)';
+        if (Number(valInput.value) < 50) valInput.value = 700;
+      } else {
+        label.textContent = 'Number of Nights';
+        if (Number(valInput.value) > 30) valInput.value = 2;
+      }
+      const val = Math.max(0, Number(valInput.value) || 0);
+      const extra = Math.max(0, Number(document.getElementById('demoRoomExtra').value) || 0);
+      const adv = Math.max(0, Number(document.getElementById('demoRoomAdv').value) || 0);
+      const roomCharge = mode === 'short' ? val : Math.max(1, val) * 1600;
+      const total = roomCharge + extra;
+      const bal = Math.max(0, total - adv);
+      document.getElementById('demoRoomTotal').textContent = '₹' + total.toLocaleString('en-IN');
+      document.getElementById('demoRoomBal').textContent = '₹' + bal.toLocaleString('en-IN');
+    }
+  </script>
+</body>
+</html>

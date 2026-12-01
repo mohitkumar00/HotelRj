@@ -17,14 +17,33 @@ export { getSupabaseHeaders };
 // -------------------------------------------------------------
 // Menu & Kitchen 86 Sold-Out Tracking APIs
 // -------------------------------------------------------------
+const MENU_CACHE_KEY = 'hotel_rj_menu_cache_v6';
+
 export async function fetchMenuApi(): Promise<MenuCategory[]> {
+  const knownCatIds = new Set(MENU_CATEGORIES.map((c) => c.id));
+
+  // Clean up any legacy cache keys to prevent stale category pollution
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem('hotel_rj_menu_cache');
+      localStorage.removeItem('hotel_rj_menu_cache_v3');
+      localStorage.removeItem('hotel_rj_menu_cache_v4');
+      localStorage.removeItem('hotel_rj_menu_cache_v5');
+    }
+  } catch {}
+
   // 1. Electron IPC (Counter PC Desktop)
   if (typeof window !== 'undefined' && window.ElectronAPI && window.ElectronAPI.getMenu) {
     try {
       const menu = await window.ElectronAPI.getMenu();
       if (Array.isArray(menu) && menu.length > 0) {
-        localStorage.setItem('hotel_rj_menu_cache', JSON.stringify(menu));
-        return menu;
+        // Validate that returned menu matches current category schema
+        const hasValidCats = menu.some((c: any) => knownCatIds.has(c.id));
+        if (hasValidCats) {
+          const filteredMenu = menu.filter((c: any) => knownCatIds.has(c.id));
+          localStorage.setItem(MENU_CACHE_KEY, JSON.stringify(filteredMenu));
+          return filteredMenu;
+        }
       }
     } catch (err) {
       console.warn('[HotelDataApi] Electron getMenu error:', err);
@@ -39,8 +58,12 @@ export async function fetchMenuApi(): Promise<MenuCategory[]> {
       if (res.ok) {
         const json = await res.json();
         if (json && Array.isArray(json.menu) && json.menu.length > 0) {
-          localStorage.setItem('hotel_rj_menu_cache', JSON.stringify(json.menu));
-          return json.menu;
+          const hasValidCats = json.menu.some((c: any) => knownCatIds.has(c.id));
+          if (hasValidCats) {
+            const filteredMenu = json.menu.filter((c: any) => knownCatIds.has(c.id));
+            localStorage.setItem(MENU_CACHE_KEY, JSON.stringify(filteredMenu));
+            return filteredMenu;
+          }
         }
       }
     } catch {
@@ -57,64 +80,95 @@ export async function fetchMenuApi(): Promise<MenuCategory[]> {
     if (res.ok) {
       const items: any[] = await res.json();
       if (Array.isArray(items) && items.length > 0) {
-        // Build quick lookup of bundled dishes to preserve images & default assets
-        const baseItemMap = new Map<string, MenuItem>();
-        for (const cat of MENU_CATEGORIES) {
-          for (const it of cat.items) {
-            baseItemMap.set(it.id, it);
-          }
-        }
+        // Only accept items belonging to current 18 categories
+        const validItems = items.filter((item) => item.category_id && knownCatIds.has(item.category_id));
 
-        const categoryMap = new Map<string, any[]>();
-        for (const item of items) {
-          const catId = item.category_id || 'chef-specials';
-          if (!categoryMap.has(catId)) categoryMap.set(catId, []);
-          const base = baseItemMap.get(item.id);
-          categoryMap.get(catId)!.push({
-            id: item.id,
-            name: item.name,
-            hindiName: item.hindi_name || base?.hindiName || undefined,
-            price: Number(item.price) || (typeof base?.price === 'number' ? base.price : 0),
-            dietary: item.dietary || base?.dietary || 'veg',
-            category: catId,
-            popular: item.popular !== undefined ? !!item.popular : !!base?.popular,
-            isAvailable: item.is_available !== false,
-            description: item.description || base?.description || undefined,
-            image: item.image || base?.image || undefined,
-          });
-        }
-
-        const rebuilt: MenuCategory[] = MENU_CATEGORIES.map((baseCat) => {
-          const dbItems = categoryMap.get(baseCat.id);
-          if (!dbItems || dbItems.length === 0) return baseCat;
-
-          const dbMap = new Map<string, any>(dbItems.map((i: any) => [i.id, i]));
-          const mergedItems: MenuItem[] = baseCat.items.map((bItem) => {
-            const dbItem = dbMap.get(bItem.id);
-            if (!dbItem) return bItem;
-            return {
-              ...bItem,
-              ...dbItem,
-              image: dbItem.image || bItem.image,
-            };
-          });
-
-          // Add any custom items added in this category that didn't exist in base
-          const baseIds = new Set(baseCat.items.map((i) => i.id));
-          for (const dbItem of dbItems) {
-            if (!baseIds.has(dbItem.id)) {
-              mergedItems.push(dbItem);
+        // If Supabase only contains legacy/unmigrated items, fallback directly to MENU_CATEGORIES
+        if (validItems.length > 0) {
+          // Build quick lookup of bundled dishes to preserve images & default assets
+          const baseItemMap = new Map<string, MenuItem>();
+          for (const cat of MENU_CATEGORIES) {
+            for (const it of cat.items) {
+              baseItemMap.set(it.id, it);
             }
           }
 
-          return {
-            ...baseCat,
-            items: mergedItems,
-          };
-        });
+          // Detect whether Supabase contains the new menu dishes
+          const hasNewMenuDishes = validItems.some((it) => baseItemMap.has(it.id));
+          if (!hasNewMenuDishes) {
+            // Supabase has not been migrated yet (still contains old 250 dishes).
+            // Fall back cleanly to the new 325 MENU_CATEGORIES instead of merging old and new.
+            localStorage.setItem(MENU_CACHE_KEY, JSON.stringify(MENU_CATEGORIES));
+            return MENU_CATEGORIES;
+          }
 
-        localStorage.setItem('hotel_rj_menu_cache', JSON.stringify(rebuilt));
-        return rebuilt;
+          const categoryMap = new Map<string, MenuItem[]>();
+          for (const item of validItems) {
+            const catId = item.category_id;
+            if (!categoryMap.has(catId)) categoryMap.set(catId, []);
+            const base = baseItemMap.get(item.id);
+            const parsedVariants =
+              Array.isArray(item.variants) && item.variants.length > 0
+                ? item.variants
+                : base?.variants;
+            categoryMap.get(catId)!.push({
+              id: item.id,
+              name: item.name,
+              hindiName: item.hindi_name || base?.hindiName || undefined,
+              price: Number(item.price) || (typeof base?.price === 'number' ? base.price : 0),
+              dietary: item.dietary || base?.dietary || 'veg',
+              category: catId,
+              popular: item.popular !== undefined ? !!item.popular : !!base?.popular,
+              isAvailable: item.is_available !== false,
+              isCustom: base?.isCustom || undefined,
+              variants: parsedVariants,
+              description: item.description || base?.description || undefined,
+              image: item.image || base?.image || undefined,
+            });
+          }
+
+          const rebuilt: MenuCategory[] = MENU_CATEGORIES.map((baseCat) => {
+            const dbItems = categoryMap.get(baseCat.id) || [];
+            if (dbItems.length === 0) {
+              return baseCat;
+            }
+            const dbMap = new Map<string, MenuItem>(dbItems.map((i) => [i.id, i]));
+            const baseOrderIds = new Set<string>();
+            const orderedItems: MenuItem[] = [];
+
+            for (const bItem of baseCat.items) {
+              const dbItem = dbMap.get(bItem.id);
+              if (dbItem) {
+                baseOrderIds.add(bItem.id);
+                orderedItems.push({
+                  ...bItem,
+                  ...dbItem,
+                  image: dbItem.image || bItem.image,
+                });
+              } else {
+                orderedItems.push(bItem);
+              }
+            }
+
+            for (const dbItem of dbItems) {
+              if (!baseOrderIds.has(dbItem.id)) {
+                // Filter out old legacy IDs (e.g. v-1, nv-1, bv-1) to avoid stale menu pollution
+                const isLegacyOldId = /^(v|nv|bv|b|r|sw|ds|c)-\d+$/i.test(dbItem.id);
+                if (!isLegacyOldId) {
+                  orderedItems.push(dbItem);
+                }
+              }
+            }
+
+            return {
+              ...baseCat,
+              items: orderedItems,
+            };
+          }).filter((cat) => cat.items.length > 0);
+
+          localStorage.setItem(MENU_CACHE_KEY, JSON.stringify(rebuilt));
+          return rebuilt;
+        }
       }
     }
   } catch (err) {
@@ -123,23 +177,25 @@ export async function fetchMenuApi(): Promise<MenuCategory[]> {
 
   // 4. Fallback: LocalStorage cache or bundled seed
   try {
-    const cached = localStorage.getItem('hotel_rj_menu_cache');
+    const cached = localStorage.getItem(MENU_CACHE_KEY);
     if (cached) {
       const parsed = JSON.parse(cached);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed) && parsed.length > 0 && parsed.some((c: any) => knownCatIds.has(c.id))) {
         const baseMap = new Map<string, string>();
         for (const cat of MENU_CATEGORIES) {
           for (const it of cat.items) {
             if (it.image) baseMap.set(it.id, it.image);
           }
         }
-        return parsed.map((cat: MenuCategory) => ({
-          ...cat,
-          items: (cat.items || []).map((it: MenuItem) => ({
-            ...it,
-            image: it.image || baseMap.get(it.id),
-          })),
-        }));
+        return parsed
+          .filter((c: any) => knownCatIds.has(c.id))
+          .map((cat: MenuCategory) => ({
+            ...cat,
+            items: (cat.items || []).map((it: MenuItem) => ({
+              ...it,
+              image: it.image || baseMap.get(it.id),
+            })),
+          }));
       }
     }
   } catch {}
@@ -256,10 +312,11 @@ export async function saveDishApi(dishData: Partial<MenuItem> & { categoryId?: s
       name: dishData.name || 'Unnamed Dish',
       hindi_name: dishData.hindiName || null,
       price: Number(dishData.price) || 0,
-      category_id: dishData.categoryId || dishData.category || 'chef-specials',
+      category_id: dishData.categoryId || dishData.category || 'chinese-veg',
       dietary: dishData.dietary || 'veg',
       popular: !!dishData.popular,
       is_available: dishData.isAvailable !== false,
+      variants: Array.isArray(dishData.variants) && dishData.variants.length > 0 ? dishData.variants : [],
       image: dishData.image || null,
       description: dishData.description || null,
       updated_at: new Date().toISOString(),
@@ -288,6 +345,7 @@ export async function saveDishApi(dishData: Partial<MenuItem> & { categoryId?: s
           dietary: r.dietary,
           popular: !!r.popular,
           isAvailable: r.is_available !== false,
+          variants: Array.isArray(r.variants) && r.variants.length > 0 ? r.variants : undefined,
           image: r.image || undefined,
           description: r.description || undefined,
         },

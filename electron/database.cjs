@@ -22,7 +22,7 @@ const dbBackupPath = path.join(dbDir, 'hotel-rj-data.backup.json');
 class HotelDatabase {
   constructor() {
     this.data = {
-      version: 2,
+      version: 5,
       settledBills: [],
       auditLogs: [],
       expenses: [],
@@ -98,6 +98,44 @@ class HotelDatabase {
               r.id = `Room ${num}`;
               modified = true;
             }
+          }
+
+          // If menuCategories contains legacy categories, legacy dish IDs, oversized dishes, or database version < 5, migrate menu to DEFAULT_MENU_CATEGORIES
+          const knownDefaultCatIds = new Set(DEFAULT_MENU_CATEGORIES.map((c) => c.id));
+          const hasLegacyCats = (this.data.menuCategories || []).some((c) => !knownDefaultCatIds.has(c.id));
+          const hasLegacyDishIds = (this.data.menuCategories || []).some((c) =>
+            (c.items || []).some((i) => /^(v|nv|bv|b|r|sw|ds|c)-\d+$/i.test(i.id))
+          );
+          const totalDishesCount = (this.data.menuCategories || []).reduce((acc, c) => acc + (c.items || []).length, 0);
+          const isOversized = totalDishesCount > 340;
+
+          if ((this.data.version || 0) < 6 || hasLegacyCats || hasLegacyDishIds || isOversized) {
+            this.data.version = 6;
+            const existingDishesMap = new Map();
+            for (const cat of (this.data.menuCategories || [])) {
+              for (const it of (cat.items || [])) {
+                if (!/^(v|nv|bv|b|r|sw|ds|c)-\d+$/i.test(it.id)) {
+                  existingDishesMap.set(it.id, it);
+                }
+              }
+            }
+            this.data.menuCategories = JSON.parse(JSON.stringify(DEFAULT_MENU_CATEGORIES)).map((cat) => ({
+              ...cat,
+              items: cat.items.map((it) => {
+                const ex = existingDishesMap.get(it.id);
+                if (ex) {
+                  return {
+                    ...it,
+                    price: typeof ex.price === 'number' ? ex.price : it.price,
+                    isAvailable: ex.isAvailable !== false,
+                    popular: ex.popular !== undefined ? ex.popular : it.popular,
+                    variants: ex.variants || it.variants,
+                  };
+                }
+                return it;
+              }),
+            }));
+            modified = true;
           }
 
           if (modified) {
@@ -645,12 +683,29 @@ class HotelDatabase {
       this.data.menuCategories = JSON.parse(JSON.stringify(DEFAULT_MENU_CATEGORIES));
     }
 
+    const norm = (s) => String(s || '').trim().toLowerCase().replace(/[\s-]+/g, '');
+    const knownCatIds = new Set(DEFAULT_MENU_CATEGORIES.map((c) => c.id));
+    const knownNewDishIds = new Set();
+    for (const cat of DEFAULT_MENU_CATEGORIES) {
+      for (const it of cat.items) {
+        knownNewDishIds.add(norm(it.id));
+      }
+    }
+
+    // If Cloud only contains legacy unmigrated dishes (none of the new dish IDs exist in Cloud),
+    // abort merge to prevent duplicating 250 old dishes on top of the 325 new dishes.
+    const cloudHasNewDishes = cloudItems.some((r) => r.id && knownNewDishIds.has(norm(r.id)));
+    if (!cloudHasNewDishes) {
+      return;
+    }
+
     const itemMap = new Map();
     const cloudIds = new Set();
-    const norm = (s) => String(s || '').trim().toLowerCase().replace(/[\s-]+/g, '');
 
     for (const row of cloudItems) {
+      if (!row.category_id || !knownCatIds.has(row.category_id)) continue;
       if (this.isPendingDeletion('menu_items', row.id)) continue;
+      if (/^(v|nv|bv|b|r|sw|ds|c)-\d+$/i.test(row.id)) continue;
       const normId = norm(row.id);
       itemMap.set(normId, row);
       cloudIds.add(normId);
@@ -658,31 +713,35 @@ class HotelDatabase {
 
     for (const cat of this.data.menuCategories) {
       if (Array.isArray(cat.items)) {
-        // Prune any dishes that have been deleted from Supabase Cloud on another laptop,
-        // but preserve dishes newly created locally that haven't been pushed yet.
+        // Prune any dishes removed from Supabase Cloud on another machine,
+        // while preserving local offline additions/edits awaiting push (cloudSynced === false).
         cat.items = cat.items.filter((localItem) => {
           const lNorm = norm(localItem.id);
           if (this.isPendingDeletion('menu_items', localItem.id)) return false;
           if (cloudIds.has(lNorm)) return true;
-          // If it was already cloudSynced, it was deleted in cloud on another machine
-          if (localItem.cloudSynced === true) return false;
-          // Preserve local un-synced dish
-          return true;
+          if (localItem.cloudSynced === false) return true;
+          return false;
         });
 
         for (let i = 0; i < cat.items.length; i++) {
           const localItem = cat.items[i];
           const cloudItem = itemMap.get(norm(localItem.id));
           if (cloudItem) {
+            const parsedVariants =
+              Array.isArray(cloudItem.variants) && cloudItem.variants.length > 0
+                ? cloudItem.variants
+                : undefined;
             cat.items[i] = {
               ...localItem,
               id: cloudItem.id,
               name: cloudItem.name || localItem.name,
               hindiName: cloudItem.hindi_name !== undefined ? cloudItem.hindi_name : localItem.hindiName,
               price: Number(cloudItem.price) || localItem.price,
+              category: cloudItem.category_id || cat.id,
               isAvailable: cloudItem.is_available !== false,
               dietary: cloudItem.dietary || localItem.dietary,
               popular: cloudItem.popular !== undefined ? !!cloudItem.popular : localItem.popular,
+              variants: parsedVariants,
               description: cloudItem.description !== undefined ? cloudItem.description : localItem.description,
               image: cloudItem.image || localItem.image,
               cloudSynced: true,
@@ -693,26 +752,49 @@ class HotelDatabase {
       }
     }
 
-    for (const [normId, row] of itemMap.entries()) {
-      const catId = row.category_id || 'chef_specials';
-      let targetCat = this.data.menuCategories.find((c) => c.id === catId) || this.data.menuCategories[0];
-      if (targetCat) {
-        if (!targetCat.items) targetCat.items = [];
-        targetCat.items.push({
-          id: row.id,
-          name: row.name,
-          hindiName: row.hindi_name || '',
-          price: Number(row.price) || 0,
-          category: catId,
-          dietary: row.dietary || 'veg',
-          image: row.image,
-          isAvailable: row.is_available !== false,
-          popular: !!row.popular,
-          description: row.description || '',
-          cloudSynced: true,
-        });
+    for (const [, row] of itemMap.entries()) {
+      const catId = row.category_id || 'chinese-veg';
+      let targetCat = this.data.menuCategories.find((c) => c.id === catId);
+      if (!targetCat) {
+        const bundledCat = DEFAULT_MENU_CATEGORIES.find((c) => c.id === catId);
+        targetCat = bundledCat
+          ? { ...bundledCat, items: [] }
+          : {
+              id: catId,
+              title: row.category_title || catId.replace(/-/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase()),
+              description: '',
+              iconName: 'UtensilsCrossed',
+              items: [],
+            };
+        this.data.menuCategories.push(targetCat);
       }
+      if (!targetCat.items) targetCat.items = [];
+      const rowVariants = Array.isArray(row.variants) && row.variants.length > 0 ? row.variants : undefined;
+      targetCat.items.push({
+        id: row.id,
+        name: row.name,
+        hindiName: row.hindi_name || '',
+        price: Number(row.price) || 0,
+        category: catId,
+        dietary: row.dietary || 'veg',
+        image: row.image,
+        isAvailable: row.is_available !== false,
+        popular: !!row.popular,
+        variants: rowVariants,
+        description: row.description || '',
+        cloudSynced: true,
+      });
     }
+
+    // Remove empty categories and keep default menu category order where known
+    const orderMap = new Map(DEFAULT_MENU_CATEGORIES.map((c, idx) => [c.id, idx]));
+    this.data.menuCategories = this.data.menuCategories
+      .filter((c) => Array.isArray(c.items) && c.items.length > 0)
+      .sort((a, b) => {
+        const oa = orderMap.has(a.id) ? orderMap.get(a.id) : 999;
+        const ob = orderMap.has(b.id) ? orderMap.get(b.id) : 999;
+        return oa - ob;
+      });
 
     this.persist();
   }
@@ -766,10 +848,16 @@ class HotelDatabase {
       this.data.menuCategories = JSON.parse(JSON.stringify(DEFAULT_MENU_CATEGORIES));
     }
 
-    const catId = dishData.categoryId || dishData.category || 'chef_specials';
+    const catId = dishData.categoryId || dishData.category || 'chinese-veg';
     let targetCat = this.data.menuCategories.find((c) => c.id === catId);
     if (!targetCat) {
-      targetCat = this.data.menuCategories[0];
+      const bundledCat = DEFAULT_MENU_CATEGORIES.find((c) => c.id === catId);
+      if (bundledCat) {
+        targetCat = { ...bundledCat, items: [] };
+        this.data.menuCategories.push(targetCat);
+      } else {
+        targetCat = this.data.menuCategories[0];
+      }
     }
     if (!targetCat.items) targetCat.items = [];
 
@@ -809,6 +897,7 @@ class HotelDatabase {
       category: targetCat.id,
       popular: dishData.popular !== undefined ? !!dishData.popular : (oldDishRecord ? !!oldDishRecord.popular : false),
       isAvailable: dishData.isAvailable !== undefined ? !!dishData.isAvailable : (oldDishRecord ? oldDishRecord.isAvailable !== false : true),
+      variants: Array.isArray(dishData.variants) && dishData.variants.length > 0 ? dishData.variants : undefined,
       description: dishData.description !== undefined ? dishData.description : (oldDishRecord ? oldDishRecord.description || '' : ''),
       updatedAt: Date.now(),
       cloudSynced: false,
