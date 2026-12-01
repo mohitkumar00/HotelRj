@@ -16,6 +16,7 @@ import { OwnerInsights } from './OwnerInsights';
 import { HotelOperationsModal } from './HotelOperationsModal';
 import { BanquetCalendarModal } from './BanquetCalendarModal';
 import { fetchMenuApi, fetchTablesConfigApi, fetchRoomsApi } from '../utils/hotelDataApi';
+import { DEFAULT_FOOD_MANAGER_PHONE, formatWhatsAppNumber, getFoodManagerPhone } from '../utils/contactSettings';
 import { fetchStaffApi } from '../utils/staffApi';
 import type { StaffMember } from '../types/staff';
 import { DEFAULT_ROOMS } from '../data/defaultHotelConfig';
@@ -1686,7 +1687,8 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
 
     const text = `*HOTEL RJ - ${activeTable.toUpperCase()}*${takeawayHeader}GSTIN: 20BGPPJ2962J1ZA\nServer: ${serverName}\nTime: ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}\n--------------------\n${itemsListStr}\n--------------------\n*Subtotal:* ₹${subtotalPrice}\n${discountLine}${gstLine}*Total Bill:* ₹${grandTotal}\n_Where Comfort Meets Great Taste_`;
 
-    window.open(`https://wa.me/917004865824?text=${encodeURIComponent(text)}`, '_blank');
+    const foodManagerPhone = formatWhatsAppNumber(getFoodManagerPhone(), DEFAULT_FOOD_MANAGER_PHONE);
+    window.open(`https://wa.me/${foodManagerPhone}?text=${encodeURIComponent(text)}`, '_blank');
   };
 
   // Filtered Menu Items for fast searching

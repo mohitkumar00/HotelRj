@@ -22,5 +22,6 @@ export const STORAGE_KEYS = {
   pinHash: 'hotel_rj_pin_v2',
   pinLock: 'hotel_rj_pin_lock',
   ownerPhone: 'hotel_rj_owner_phone', // WhatsApp share target in Owner Insights (not auth)
+  foodManagerPhone: 'hotel_rj_food_manager_phone', // WhatsApp target for Food Menu / Kitchen orders
   ownerEmail: 'hotel_rj_owner_email',
 } as const;

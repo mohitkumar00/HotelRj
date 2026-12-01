@@ -23,7 +23,15 @@ import {
   History,
   UserPlus,
   Receipt,
+  Phone,
 } from 'lucide-react';
+import {
+  DEFAULT_OWNER_PHONE,
+  DEFAULT_FOOD_MANAGER_PHONE,
+  getOwnerPhone,
+  getFoodManagerPhone,
+  saveContactSettings,
+} from '../utils/contactSettings';
 import { MenuCategory, MenuItem, MenuItemVariant, HotelRoomRecord, TableConfigItem, DietaryType } from '../types';
 import { formatDishPriceLabel } from '../utils/menuVariants';
 import {
@@ -66,8 +74,10 @@ export const HotelOperationsModal: React.FC<HotelOperationsModalProps> = ({
   onClose,
   onDataChanged,
 }) => {
-  // Tabs: 'dishes' | 'rooms' | 'tables'
-  const [activeTab, setActiveTab] = useState<'dishes' | 'rooms' | 'tables'>('dishes');
+  // Tabs: 'dishes' | 'rooms' | 'tables' | 'contacts'
+  const [activeTab, setActiveTab] = useState<'dishes' | 'rooms' | 'tables' | 'contacts'>('dishes');
+  const [ownerPhoneInput, setOwnerPhoneInput] = useState<string>(() => getOwnerPhone());
+  const [foodManagerPhoneInput, setFoodManagerPhoneInput] = useState<string>(() => getFoodManagerPhone());
 
   // Manager PIN Authorization State (Persists for the session)
   const [isUnlocked, setIsUnlocked] = useState<boolean>(() => {
@@ -504,6 +514,22 @@ export const HotelOperationsModal: React.FC<HotelOperationsModalProps> = ({
                   <span className="text-xs px-1.5 py-0.2 bg-slate-800 text-slate-300 rounded-full">
                     {tablesConfig.length}
                   </span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    setOwnerPhoneInput(getOwnerPhone());
+                    setFoodManagerPhoneInput(getFoodManagerPhone());
+                    setActiveTab('contacts');
+                  }}
+                  className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-t-xl transition border-b-2 ${
+                    activeTab === 'contacts'
+                      ? 'border-amber-400 text-amber-400 bg-slate-800/60'
+                      : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/30'
+                  }`}
+                >
+                  <Phone className="w-4 h-4" />
+                  <span>Contact Numbers</span>
                 </button>
               </div>
 
@@ -1045,6 +1071,94 @@ export const HotelOperationsModal: React.FC<HotelOperationsModalProps> = ({
                       </div>
                     </div>
                   ))}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 4: WHATSAPP & CONTACT NUMBERS SETTINGS */}
+            {activeTab === 'contacts' && (
+              <div className="p-4 sm:p-6 overflow-y-auto flex-1">
+                <div className="max-w-xl mx-auto space-y-5">
+                  <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-5 space-y-4">
+                    <div>
+                      <h3 className="text-base font-bold text-white flex items-center gap-2">
+                        <Phone className="w-4 h-4 text-amber-400" />
+                        WhatsApp &amp; Contact Numbers
+                      </h3>
+                      <p className="text-xs text-slate-400 mt-1">
+                        Update these numbers anytime without changing code. Food menu WhatsApp orders go to the Food Manager number; owner reports and hotel inquiries use the Owner number.
+                      </p>
+                    </div>
+
+                    <div className="space-y-4">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                          Food Manager / Kitchen WhatsApp Number
+                        </label>
+                        <input
+                          type="tel"
+                          value={foodManagerPhoneInput}
+                          onChange={(e) => setFoodManagerPhoneInput(e.target.value)}
+                          placeholder={DEFAULT_FOOD_MANAGER_PHONE}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-amber-400 text-sm text-white font-mono outline-none"
+                        />
+                        <p className="text-[11px] text-slate-500 mt-1">
+                          Used when guests tap &ldquo;WhatsApp Order&rdquo; in the Digital Food Menu or waiters send a food order via WhatsApp. Default: {DEFAULT_FOOD_MANAGER_PHONE}
+                        </p>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                          Owner / Reception WhatsApp Number
+                        </label>
+                        <input
+                          type="tel"
+                          value={ownerPhoneInput}
+                          onChange={(e) => setOwnerPhoneInput(e.target.value)}
+                          placeholder={DEFAULT_OWNER_PHONE}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-amber-400 text-sm text-white font-mono outline-none"
+                        />
+                        <p className="text-[11px] text-slate-500 mt-1">
+                          Used for Owner Insights reports and general hotel/room inquiries. Default: {DEFAULT_OWNER_PHONE}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOwnerPhoneInput(DEFAULT_OWNER_PHONE);
+                          setFoodManagerPhoneInput(DEFAULT_FOOD_MANAGER_PHONE);
+                          saveContactSettings({
+                            ownerPhone: DEFAULT_OWNER_PHONE,
+                            foodManagerPhone: DEFAULT_FOOD_MANAGER_PHONE,
+                          });
+                          showNotification('Reset contact numbers to defaults');
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 transition"
+                      >
+                        Reset to Defaults
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          saveContactSettings({
+                            ownerPhone: ownerPhoneInput,
+                            foodManagerPhone: foodManagerPhoneInput,
+                          });
+                          setOwnerPhoneInput(getOwnerPhone());
+                          setFoodManagerPhoneInput(getFoodManagerPhone());
+                          showNotification('Contact numbers saved!');
+                        }}
+                        className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition"
+                      >
+                        <Check className="w-4 h-4" />
+                        Save Numbers
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}

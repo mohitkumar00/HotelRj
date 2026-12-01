@@ -7,6 +7,7 @@ import { HOTEL_INFO } from '../data/hotelData';
 import { generateOrderPdf } from '../utils/orderPdfGenerator';
 import { InstagramIcon, FacebookIcon } from '../components/SocialIcons';
 import { fetchMenuApi } from '../utils/hotelDataApi';
+import { DEFAULT_FOOD_MANAGER_PHONE, formatWhatsAppNumber, getFoodManagerPhone } from '../utils/contactSettings';
 import { Search, X, Phone, Sparkles, ArrowLeft, Sun, Moon, Star, LayoutGrid, List, Utensils, Share2, Check, Plus, Minus, ShoppingBag } from 'lucide-react';
 import { OrderSummaryModal } from './menu/OrderSummaryModal';
 import { FloatingCartBar } from './menu/FloatingCartBar';
@@ -253,7 +254,7 @@ export const DigitalMenuPage: React.FC<DigitalMenuPageProps> = ({
   const handleSendWhatsAppOrder = () => {
     const rawMsg = generateOrderText();
     const encoded = encodeURIComponent(rawMsg);
-    const phone = '917004865824';
+    const phone = formatWhatsAppNumber(getFoodManagerPhone(), DEFAULT_FOOD_MANAGER_PHONE);
     window.open(`https://wa.me/${phone}?text=${encoded}`, '_blank');
   };
 
