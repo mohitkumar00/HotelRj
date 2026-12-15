@@ -1,5 +1,7 @@
+import { createRequire } from 'node:module';
 import { describe, it, expect, beforeEach } from 'vitest';
-// @ts-ignore - CommonJS module
+
+const require = createRequire(import.meta.url);
 const syncServer = require('../../electron/syncServer.cjs');
 
 describe('syncServer - Waiter Deduplication & Auth Lockout Recovery', () => {
