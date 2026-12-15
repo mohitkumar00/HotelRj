@@ -131,6 +131,11 @@ export const LogsModal: React.FC<LogsModalProps> = ({
                   <span className="text-sand-400 font-sans font-semibold">[{l.category}]</span>
                 </div>
                 <div className="text-sand-200 text-[10.5px] break-words">{l.message}</div>
+                {l.details !== undefined && l.details !== null && (
+                  <div className="text-sand-400 text-[9.5px] bg-black/50 rounded px-1.5 py-1 border border-white/5 break-all">
+                    {typeof l.details === 'string' ? l.details : JSON.stringify(l.details)}
+                  </div>
+                )}
               </div>
             );
           })
@@ -143,7 +148,13 @@ export const LogsModal: React.FC<LogsModalProps> = ({
           type="button"
           onClick={() => {
             const text = logs
-              .map((l) => `[${l.timestamp}] [${l.level.toUpperCase()}] [${l.category}] ${l.message}`)
+              .map((l) => {
+                const detailStr =
+                  l.details !== undefined && l.details !== null
+                    ? ` | ${typeof l.details === 'string' ? l.details : JSON.stringify(l.details)}`
+                    : '';
+                return `[${l.timestamp}] [${l.level.toUpperCase()}] [${l.category}] ${l.message}${detailStr}`;
+              })
               .join('\n');
             if (navigator.clipboard) {
               navigator.clipboard.writeText(text);
@@ -164,7 +175,16 @@ export const LogsModal: React.FC<LogsModalProps> = ({
               `*HOTEL RJ POS LOGS*\nDate: ${new Date().toLocaleString()}\nPlatform: ${
                 isElectron ? 'Windows Desktop' : Capacitor.isNativePlatform() ? 'Android Native' : 'Browser'
               }\n--------------------\n` +
-              logs.slice(0, 25).map((l) => `[${l.timestamp}] [${l.level.toUpperCase()}] ${l.message}`).join('\n');
+              logs
+                .slice(0, 25)
+                .map((l) => {
+                  const detailStr =
+                    l.details !== undefined && l.details !== null
+                      ? ` (${typeof l.details === 'string' ? l.details : JSON.stringify(l.details)})`
+                      : '';
+                  return `[${l.timestamp}] [${l.level.toUpperCase()}] ${l.message}${detailStr}`;
+                })
+                .join('\n');
             window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
           }}
           className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition-all"

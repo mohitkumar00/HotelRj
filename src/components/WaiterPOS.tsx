@@ -167,6 +167,7 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
   });
   const [counterInputToken, setCounterInputToken] = useState<string>(() => localStorage.getItem('hotel_rj_sync_token') || '');
   const [isSyncConnected, setIsSyncConnected] = useState<boolean>(false);
+  const lastBgSyncLogRef = useRef<number>(0);
 
   const commitServerName = useCallback((newName: string) => {
     const trimmed = newName.trim() || 'Server 1';
@@ -231,6 +232,20 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
   const [firewallStatusMsg, setFirewallStatusMsg] = useState<string | null>(null);
   const [syncErrorDetail, setSyncErrorDetail] = useState<string | null>(null);
 
+  const logBgSyncWarning = useCallback((context: string, err: any, cleanUrl: string, elapsedMs: number) => {
+    const now = Date.now();
+    if (now - lastBgSyncLogRef.current < 30000) return;
+    lastBgSyncLogRef.current = now;
+    const errName = err?.name || 'Error';
+    const errMsg = err?.message || 'Unknown error';
+    const cause = err?.cause?.code || err?.cause?.message || '';
+    Logger.warn(
+      'Sync',
+      `${context} failed (${elapsedMs}ms): ${errName}: ${errMsg}${cause ? ` [${cause}]` : ''}`,
+      { url: cleanUrl, online: typeof navigator !== 'undefined' ? navigator.onLine : undefined }
+    );
+  }, []);
+
   // Helper to push tables to Windows Counter PC over local Wi-Fi
   const pushTablesToCounter = useCallback(async (currentTables: { [tableId: string]: TableOrder }) => {
     if (isElectron || !counterSyncUrl.trim()) return;
@@ -241,6 +256,7 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
     if (!cleanUrl.match(/:\d+$/)) {
       cleanUrl = `${cleanUrl}:5050`;
     }
+    const startMs = Date.now();
     try {
       const currentToken = localStorage.getItem('hotel_rj_sync_token') || '';
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -271,12 +287,15 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
             return merged;
           });
         }
+      } else {
+        setIsSyncConnected(false);
+        logBgSyncWarning('Background push', new Error(`HTTP ${res.status} ${res.statusText}`), cleanUrl, Date.now() - startMs);
       }
     } catch (err: any) {
-      Logger.warn('Sync', `Background push failed: ${err?.message || 'unreachable'}`);
+      logBgSyncWarning('Background push', err, cleanUrl, Date.now() - startMs);
       setIsSyncConnected(false);
     }
-  }, [isElectron, counterSyncUrl, activeTable]);
+  }, [isElectron, counterSyncUrl, activeTable, logBgSyncWarning]);
 
   // Full 2-way sync helper: Sends local tables and receives latest counter state
   const performManualSync = useCallback(async (customUrl?: string) => {
@@ -294,6 +313,7 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
     setPrintSuccessMsg('Connecting to Counter POS (Port 5050)...');
     Logger.info('Sync', `Sending 2-way sync request to ${cleanUrl} (timeout: 8s)...`);
 
+    const startMs = Date.now();
     try {
       const currentToken = localStorage.getItem('hotel_rj_sync_token') || '';
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -319,7 +339,7 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
           isIncomingSyncRef.current = true;
           setTables((prev) => mergeTables(prev, data.tables));
         }
-        Logger.success('Sync', `✅ Connected & Synced with Counter PC at ${cleanUrl}!`);
+        Logger.success('Sync', `✅ Connected & Synced with Counter PC at ${cleanUrl} (${Date.now() - startMs}ms)`);
         setPrintSuccessMsg('✅ Connected & Synced with Counter PC!');
         setTimeout(() => setPrintSuccessMsg(null), 3500);
         return true;
@@ -331,7 +351,7 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
             : postRes.status === 429
               ? 'Too many wrong codes. Wait 5 minutes and try again.'
               : `Counter PC returned HTTP ${postRes.status} (${postRes.statusText})`;
-        Logger.error('Sync', errMsg);
+        Logger.error('Sync', errMsg, { url: cleanUrl, status: postRes.status, elapsedMs: Date.now() - startMs });
         setSyncErrorDetail(errMsg);
         setPrintSuccessMsg(`❌ ${errMsg}`);
         setTimeout(() => setPrintSuccessMsg(null), 4000);
@@ -339,28 +359,65 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
       }
     } catch (err: any) {
       setIsSyncConnected(false);
-      const isTimeout =
-        err?.name === 'AbortError' ||
-        err?.name === 'TimeoutError' ||
-        String(err?.message || '').toLowerCase().includes('timeout');
+      const elapsedMs = Date.now() - startMs;
+      const errName = err?.name || 'Error';
+      const errMsg = String(err?.message || 'Could not connect');
+      const causeCode = err?.cause?.code || err?.cause?.message || '';
+      const isNative = Capacitor.isNativePlatform();
+      const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
 
+      const isTimeout =
+        errName === 'AbortError' ||
+        errName === 'TimeoutError' ||
+        errMsg.toLowerCase().includes('timeout');
+
+      // Capacitor Android uses https:// scheme locally with allowMixedContent=true, so never mislabel APK errors as Mixed Content.
       const isMixedContent =
+        !isNative &&
         typeof window !== 'undefined' &&
         window.location.protocol === 'https:' &&
         cleanUrl.startsWith('http://');
 
-      let errReason = `Network error: ${err?.message || 'Could not connect'}`;
-      if (isMixedContent) {
-        errReason = `Mixed Content Block: Web browsers block local http:// when opened from an https:// website. Please open ${cleanUrl} directly in your phone browser, or use the native Waiter Android APK.`;
-      } else if (isTimeout) {
-        errReason = 'Connection timed out (8s). Counter PC and phone must be on the exact same Wi-Fi router (not 5G vs 2.4G) with Mobile Data turned OFF.';
-      } else if (String(err?.message || '').toLowerCase().includes('failed to fetch')) {
-        errReason = `Failed to reach ${cleanUrl}. Check: 1) Turn off Mobile Data (Jio/Airtel 4G/5G). 2) Connect phone to same Wi-Fi as Counter PC. 3) Verify Counter PC IP.`;
+      // Run a quick unauthenticated /api/status preflight to distinguish network/firewall drop vs auth/payload issue
+      let statusProbe = 'not-run';
+      if (!isMixedContent) {
+        const probeStart = Date.now();
+        try {
+          const probeRes = await fetch(`${cleanUrl}/api/status`, { signal: AbortSignal.timeout(3500) });
+          statusProbe = `HTTP ${probeRes.status} (${Date.now() - probeStart}ms)`;
+        } catch (probeErr: any) {
+          statusProbe = `${probeErr?.name || 'Error'}: ${probeErr?.message || 'failed'} (${Date.now() - probeStart}ms)`;
+        }
       }
 
-      Logger.error('Sync', errReason);
-      setSyncErrorDetail(errReason);
-      setPrintSuccessMsg(`❌ ${isMixedContent ? 'Mixed Content Block' : isTimeout ? 'Connection timed out (8s)' : 'Connection failed'}`);
+      let errReason = `Network error (${elapsedMs}ms): ${errName}: ${errMsg}`;
+      if (!isOnline) {
+        errReason = `Device reports offline (navigator.onLine=false). Turn on Wi-Fi and connect to the Counter router. [${errName}: ${errMsg}]`;
+      } else if (isTimeout) {
+        errReason = `Connection timed out after ${elapsedMs}ms (${errName}: ${errMsg}). Packets to ${cleanUrl} were dropped — check Windows Firewall / Antivirus, Router AP Isolation, or Counter PC IP.`;
+      } else if (isMixedContent) {
+        errReason = `Mixed Content Block: Web browsers block local http:// when opened from an https:// website (${window.location.origin}). Open ${cleanUrl} directly in your phone browser or use the Android APK.`;
+      } else if (statusProbe.startsWith('HTTP 200')) {
+        errReason = `Counter PC /api/status is reachable (${statusProbe}), but /api/tables failed after ${elapsedMs}ms (${errName}: ${errMsg}).`;
+      } else if (elapsedMs < 500) {
+        errReason = `Connection rejected immediately (${elapsedMs}ms) at ${cleanUrl}: ${errName}: ${errMsg}. Port 5050 may be closed or Counter POS is not running.`;
+      } else {
+        errReason = `Failed to reach ${cleanUrl} (${elapsedMs}ms): ${errName}: ${errMsg}.`;
+      }
+
+      Logger.error('Sync', errReason, {
+        url: cleanUrl,
+        elapsedMs,
+        errName,
+        errMsg,
+        causeCode: causeCode || undefined,
+        statusProbe,
+        online: isOnline,
+        native: isNative,
+        origin: typeof window !== 'undefined' ? window.location.origin : undefined,
+      });
+      setSyncErrorDetail(`${errReason} [status-probe: ${statusProbe}]`);
+      setPrintSuccessMsg(`❌ ${isTimeout ? 'Connection timed out (8s)' : isMixedContent ? 'Mixed Content Block' : `${errName}: Connection failed`}`);
       setTimeout(() => setPrintSuccessMsg(null), 4000);
       return false;
     }
@@ -540,6 +597,7 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
     }
 
     const sendHeartbeat = async () => {
+      const hbStart = Date.now();
       try {
         const currentToken = localStorage.getItem('hotel_rj_sync_token') || '';
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -556,8 +614,8 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
           }),
           signal: AbortSignal.timeout(5000),
         });
-      } catch {
-        // quiet
+      } catch (err: any) {
+        logBgSyncWarning('Heartbeat', err, cleanUrl, Date.now() - hbStart);
       }
     };
 
@@ -621,6 +679,7 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
     let isMounted = true;
 
     const pollSync = async () => {
+      const pollStart = Date.now();
       try {
         const currentToken = localStorage.getItem('hotel_rj_sync_token') || '';
         const headers: Record<string, string> = {};
@@ -646,9 +705,11 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
           }
         } else {
           if (isMounted) setIsSyncConnected(false);
+          logBgSyncWarning('Poll sync', new Error(`HTTP ${res.status} ${res.statusText}`), cleanUrl, Date.now() - pollStart);
         }
-      } catch {
+      } catch (err: any) {
         if (isMounted) setIsSyncConnected(false);
+        logBgSyncWarning('Poll sync', err, cleanUrl, Date.now() - pollStart);
       }
     };
 

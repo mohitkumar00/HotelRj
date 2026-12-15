@@ -1,5 +1,5 @@
-import React from 'react';
-import { BluetoothPrinter } from '../../utils/thermalPrinter';
+import React, { useState } from 'react';
+import { BluetoothPrinter, getPaperWidth, setPaperWidth, type PaperWidth } from '../../utils/thermalPrinter';
 import { LogEntry } from '../../utils/logger';
 import { Printer, Check, X, Bug, RefreshCw, FolderOpen } from 'lucide-react';
 
@@ -35,7 +35,18 @@ export const PrinterModal: React.FC<PrinterModalProps> = ({
   setPrintSuccessMsg,
   setIsLogsModalOpen,
   logs,
-}) => (
+}) => {
+  const [paperWidth, setPaperWidthState] = useState<PaperWidth>(() => getPaperWidth());
+
+  const handlePaperWidthChange = (width: PaperWidth) => {
+    setPaperWidth(width);
+    setPaperWidthState(width);
+    triggerHaptic(20);
+    setPrintSuccessMsg(`Paper roll set to ${width === '58mm' ? '2-inch (58mm)' : '3-inch (80mm)'}`);
+    setTimeout(() => setPrintSuccessMsg(null), 2500);
+  };
+
+  return (
   <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4">
     <div className="w-full max-w-sm bg-[#11131c] border border-white/15 rounded-3xl p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
       <div className="flex items-center justify-between border-b border-white/10 pb-3">
@@ -174,6 +185,40 @@ export const PrinterModal: React.FC<PrinterModalProps> = ({
         </div>
       </div>
 
+      {/* Paper Roll Width (2-inch / 58mm vs 3-inch / 80mm) */}
+      <div className="p-3 rounded-2xl bg-zinc-900 border border-white/10 space-y-2">
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-sand-300 font-semibold">Paper Roll Width:</span>
+          <span className="text-[10px] text-sand-400">
+            {paperWidth === '58mm' ? '46mm safe print width' : '72mm safe print width'}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => handlePaperWidthChange('58mm')}
+            className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all ${
+              paperWidth === '58mm'
+                ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                : 'bg-white/5 border-white/10 text-sand-300 hover:bg-white/10'
+            }`}
+          >
+            2-inch (58mm)
+          </button>
+          <button
+            type="button"
+            onClick={() => handlePaperWidthChange('80mm')}
+            className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all ${
+              paperWidth === '80mm'
+                ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                : 'bg-white/5 border-white/10 text-sand-300 hover:bg-white/10'
+            }`}
+          >
+            3-inch (80mm)
+          </button>
+        </div>
+      </div>
+
       {/* Quick Guide */}
       <div className="p-3 rounded-2xl bg-zinc-900 border border-white/10 text-[11px] text-sand-300 space-y-1.5">
         <div className="font-bold text-white">
@@ -215,7 +260,7 @@ export const PrinterModal: React.FC<PrinterModalProps> = ({
           className="w-full py-2.5 rounded-xl bg-gold-400 hover:bg-gold-300 text-black font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all shadow-md cursor-pointer"
         >
           <Printer className="w-4 h-4" />
-          <span>Print Test Slip (58mm)</span>
+          <span>Print Test Slip ({paperWidth})</span>
         </button>
 
         {isElectron && (
@@ -243,4 +288,5 @@ export const PrinterModal: React.FC<PrinterModalProps> = ({
       </div>
     </div>
   </div>
-);
+  );
+};

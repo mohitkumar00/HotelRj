@@ -467,17 +467,17 @@ export const HotelOperationsModal: React.FC<HotelOperationsModalProps> = ({
         ) : (
           <>
             {/* Top Navigation Tabs */}
-            <div className="flex items-center justify-between px-5 pt-3 border-b border-slate-800 bg-slate-900/50">
-              <div className="flex gap-2">
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2 px-3 sm:px-5 pt-3 border-b border-slate-800 bg-slate-900/50">
+              <div className="flex items-center gap-2 overflow-x-auto pb-1.5 md:pb-0">
                 <button
                   onClick={() => setActiveTab('dishes')}
-                  className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-t-xl transition border-b-2 ${
+                  className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-t-xl transition border-b-2 whitespace-nowrap shrink-0 ${
                     activeTab === 'dishes'
                       ? 'border-amber-400 text-amber-400 bg-slate-800/60'
                       : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/30'
                   }`}
                 >
-                  <Utensils className="w-4 h-4" />
+                  <Utensils className="w-4 h-4 shrink-0" />
                   <span>Dishes & Sold Out</span>
                   {soldOutCount > 0 && (
                     <span className="text-xs px-1.5 py-0.2 bg-rose-500 text-white font-bold rounded-full">
@@ -488,13 +488,13 @@ export const HotelOperationsModal: React.FC<HotelOperationsModalProps> = ({
 
                 <button
                   onClick={() => setActiveTab('rooms')}
-                  className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-t-xl transition border-b-2 ${
+                  className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-t-xl transition border-b-2 whitespace-nowrap shrink-0 ${
                     activeTab === 'rooms'
                       ? 'border-amber-400 text-amber-400 bg-slate-800/60'
                       : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/30'
                   }`}
                 >
-                  <Bed className="w-4 h-4" />
+                  <Bed className="w-4 h-4 shrink-0" />
                   <span>Rooms & Housekeeping</span>
                   <span className="text-xs px-1.5 py-0.2 bg-slate-800 text-slate-300 rounded-full">
                     {rooms.length}
@@ -503,13 +503,13 @@ export const HotelOperationsModal: React.FC<HotelOperationsModalProps> = ({
 
                 <button
                   onClick={() => setActiveTab('tables')}
-                  className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-t-xl transition border-b-2 ${
+                  className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-t-xl transition border-b-2 whitespace-nowrap shrink-0 ${
                     activeTab === 'tables'
                       ? 'border-amber-400 text-amber-400 bg-slate-800/60'
                       : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/30'
                   }`}
                 >
-                  <LayoutGrid className="w-4 h-4" />
+                  <LayoutGrid className="w-4 h-4 shrink-0" />
                   <span>Tables & Outlets</span>
                   <span className="text-xs px-1.5 py-0.2 bg-slate-800 text-slate-300 rounded-full">
                     {tablesConfig.length}
@@ -522,18 +522,18 @@ export const HotelOperationsModal: React.FC<HotelOperationsModalProps> = ({
                     setFoodManagerPhoneInput(getFoodManagerPhone());
                     setActiveTab('contacts');
                   }}
-                  className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-t-xl transition border-b-2 ${
+                  className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-t-xl transition border-b-2 whitespace-nowrap shrink-0 ${
                     activeTab === 'contacts'
                       ? 'border-amber-400 text-amber-400 bg-slate-800/60'
                       : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/30'
                   }`}
                 >
-                  <Phone className="w-4 h-4" />
+                  <Phone className="w-4 h-4 shrink-0" />
                   <span>Contact Numbers</span>
                 </button>
               </div>
 
-              <div className="flex items-center gap-2 pb-2">
+              <div className="flex items-center gap-2 pb-2 shrink-0 flex-wrap">
                 <button
                   type="button"
                   onClick={() => setIsStaffModalOpen(true)}

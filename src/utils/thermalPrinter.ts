@@ -38,6 +38,48 @@ export interface BillPrintData {
   isTakeaway?: boolean;
 }
 
+export type PaperWidth = '58mm' | '80mm';
+export const PAPER_WIDTH_STORAGE_KEY = 'hotel_rj_paper_width';
+
+export function getPaperWidth(): PaperWidth {
+  try {
+    const saved = localStorage.getItem(PAPER_WIDTH_STORAGE_KEY);
+    return saved === '80mm' ? '80mm' : '58mm';
+  } catch {
+    return '58mm';
+  }
+}
+
+export function setPaperWidth(width: PaperWidth): void {
+  try {
+    localStorage.setItem(PAPER_WIDTH_STORAGE_KEY, width);
+  } catch {}
+}
+
+function getReceiptMetrics(paperWidth: PaperWidth) {
+  if (paperWidth === '80mm') {
+    return {
+      pageMm: '80mm',
+      contentMm: '72mm',
+      baseFontPx: 12,
+      subFontPx: 10.5,
+      titleFontPx: 17,
+      totalFontPx: 15,
+      escCols: 48,
+    };
+  }
+  // 58mm (2-inch) rolls have ~48mm printable width; 46mm prevents right-edge clipping
+  return {
+    pageMm: '58mm',
+    contentMm: '46mm',
+    baseFontPx: 10.5,
+    subFontPx: 9.5,
+    titleFontPx: 15,
+    totalFontPx: 13.5,
+    escCols: 32,
+  };
+}
+
 // Global cached bluetooth device connection (if Web Bluetooth is available)
 // eslint-disable-next-line prefer-const
 let cachedDevice: any = null;
@@ -137,13 +179,15 @@ export const BluetoothPrinter = {
   async printKOT(data: KOTPrintData): Promise<{ success: boolean; method: string; error?: string }> {
     Logger.info('Printer', `Initiating KOT #${data.kotNumber} for table ${data.tableNumber}`);
 
+    const paperWidth = getPaperWidth();
+
     // 0. Windows Desktop App (Electron) Silent Background Thermal Print
     const electronAPI = (window as any).ElectronAPI;
     if (electronAPI?.isElectron) {
-      Logger.info('Printer', 'Windows Electron native printer engine detected');
+      Logger.info('Printer', `Windows Electron native printer engine detected (${paperWidth})`);
       const selectedDevice = localStorage.getItem('hotel_rj_windows_printer') || '';
       try {
-        const res = await electronAPI.printThermal(generateKOTHtml(data), selectedDevice);
+        const res = await electronAPI.printThermal(generateKOTHtml(data, paperWidth), selectedDevice, paperWidth);
         if (res.success) {
           Logger.success('Printer', `KOT #${data.kotNumber} printed via ${res.method}`);
           return { success: true, method: res.method };
@@ -159,8 +203,8 @@ export const BluetoothPrinter = {
 
     const androidPrinter = (window as any).AndroidPrinter;
     if (androidPrinter) {
-      Logger.info('Printer', 'Android native printer interface found');
-      const escpos = generateKOTEscPos(data);
+      Logger.info('Printer', `Android native printer interface found (${paperWidth})`);
+      const escpos = generateKOTEscPos(data, paperWidth);
       const base64 = uint8ArrayToBase64(escpos);
       const savedAddress = localStorage.getItem('hotel_rj_printer_address') || '';
 
@@ -183,7 +227,7 @@ export const BluetoothPrinter = {
       // 2. Fallback to Android Native System Print Spooler (PrintManager)
       try {
         Logger.info('Printer', 'Opening Android System Print dialog');
-        androidPrinter.printHtml(generateKOTHtml(data), `KOT_${data.tableNumber}_#${data.kotNumber}`);
+        androidPrinter.printHtml(generateKOTHtml(data, paperWidth), `KOT_${data.tableNumber}_#${data.kotNumber}`);
         return { success: true, method: 'Android System Print Spooler' };
       } catch (err: any) {
         Logger.error('Printer', `Android PrintManager failed: ${err?.message}`);
@@ -193,7 +237,7 @@ export const BluetoothPrinter = {
     // 3. Web Bluetooth (if paired in supported browser)
     if (cachedCharacteristic && cachedDevice?.gatt?.connected) {
       try {
-        const escpos = generateKOTEscPos(data);
+        const escpos = generateKOTEscPos(data, paperWidth);
         await this.sendBytes(escpos);
         Logger.success('Printer', 'KOT printed via Web Bluetooth');
         return { success: true, method: 'Web Bluetooth' };
@@ -204,7 +248,7 @@ export const BluetoothPrinter = {
 
     // 4. Browser Print Fallback
     Logger.info('Printer', 'Executing browser print spooler');
-    printViaAndroidSpooler(generateKOTHtml(data));
+    printViaAndroidSpooler(generateKOTHtml(data, paperWidth), paperWidth);
     return { success: true, method: 'Browser Print' };
   },
 
@@ -214,13 +258,15 @@ export const BluetoothPrinter = {
   async printBill(data: BillPrintData): Promise<{ success: boolean; method: string; error?: string }> {
     Logger.info('Printer', `Initiating Bill #${data.billNumber} for table ${data.tableNumber}`);
 
+    const paperWidth = getPaperWidth();
+
     // 0. Windows Desktop App (Electron) Silent Background Thermal Print
     const electronAPI = (window as any).ElectronAPI;
     if (electronAPI?.isElectron) {
-      Logger.info('Printer', 'Windows Electron native printer engine detected for Bill');
+      Logger.info('Printer', `Windows Electron native printer engine detected for Bill (${paperWidth})`);
       const selectedDevice = localStorage.getItem('hotel_rj_windows_printer') || '';
       try {
-        const res = await electronAPI.printThermal(generateBillHtml(data), selectedDevice);
+        const res = await electronAPI.printThermal(generateBillHtml(data, paperWidth), selectedDevice, paperWidth);
         if (res.success) {
           Logger.success('Printer', `Bill #${data.billNumber} printed via ${res.method}`);
           return { success: true, method: res.method };
@@ -236,7 +282,7 @@ export const BluetoothPrinter = {
 
     const androidPrinter = (window as any).AndroidPrinter;
     if (androidPrinter) {
-      const escpos = generateBillEscPos(data);
+      const escpos = generateBillEscPos(data, paperWidth);
       const base64 = uint8ArrayToBase64(escpos);
       const savedAddress = localStorage.getItem('hotel_rj_printer_address') || '';
 
@@ -258,7 +304,7 @@ export const BluetoothPrinter = {
       // 2. Android Native PrintManager
       try {
         Logger.info('Printer', 'Opening Android System Print dialog for Bill');
-        androidPrinter.printHtml(generateBillHtml(data), `Bill_${data.billNumber}`);
+        androidPrinter.printHtml(generateBillHtml(data, paperWidth), `Bill_${data.billNumber}`);
         return { success: true, method: 'Android System Print Spooler' };
       } catch (err: any) {
         Logger.error('Printer', `Android PrintManager failed: ${err?.message}`);
@@ -267,7 +313,7 @@ export const BluetoothPrinter = {
 
     if (cachedCharacteristic && cachedDevice?.gatt?.connected) {
       try {
-        const escpos = generateBillEscPos(data);
+        const escpos = generateBillEscPos(data, paperWidth);
         await this.sendBytes(escpos);
         Logger.success('Printer', 'Bill printed via Web Bluetooth');
         return { success: true, method: 'Web Bluetooth' };
@@ -276,15 +322,16 @@ export const BluetoothPrinter = {
       }
     }
 
-    printViaAndroidSpooler(generateBillHtml(data));
+    printViaAndroidSpooler(generateBillHtml(data, paperWidth), paperWidth);
     return { success: true, method: 'Browser Print' };
   },
 
   /**
-   * Print 58mm test receipt
+   * Print thermal test receipt
    */
   async printTestReceipt(): Promise<{ success: boolean; method: string }> {
-    Logger.info('Printer', 'Initiating Test Print Slip');
+    const paperWidth = getPaperWidth();
+    Logger.info('Printer', `Initiating Test Print Slip (${paperWidth})`);
     const testData: KOTPrintData = {
       tableNumber: 'TEST',
       kotNumber: 1,
@@ -292,7 +339,7 @@ export const BluetoothPrinter = {
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       items: [
         { name: 'Hotel RJ Thermal Printer', quantity: 1, notes: 'Self-Test OK!' },
-        { name: '58mm Paper Roll Configured', quantity: 1 },
+        { name: `${paperWidth} Paper Roll Configured`, quantity: 1 },
       ],
       orderNote: 'Thermal printing is working properly!',
     };
@@ -301,14 +348,15 @@ export const BluetoothPrinter = {
   },
 
   /**
-   * Print any 58mm HTML slip (e.g., Staff Salary Slip) via Electron / Android PrintManager / Browser
+   * Print any thermal HTML slip (e.g., Staff Salary Slip) via Electron / Android PrintManager / Browser
    */
   async printRawHtmlReceipt(html: string, jobName = 'HotelRJ_Slip'): Promise<{ success: boolean; method: string; error?: string }> {
+    const paperWidth = getPaperWidth();
     const electronAPI = (window as any).ElectronAPI;
     if (electronAPI?.isElectron && electronAPI.printThermal) {
       const selectedDevice = localStorage.getItem('hotel_rj_windows_printer') || '';
       try {
-        const res = await electronAPI.printThermal(html, selectedDevice);
+        const res = await electronAPI.printThermal(html, selectedDevice, paperWidth);
         if (res.success) return { success: true, method: res.method };
       } catch (err: any) {
         Logger.warn('Printer', `Windows raw HTML print warning: ${err?.message}`);
@@ -325,7 +373,7 @@ export const BluetoothPrinter = {
       }
     }
 
-    printViaAndroidSpooler(html);
+    printViaAndroidSpooler(html, paperWidth);
     return { success: true, method: 'Browser Print' };
   },
 
@@ -352,7 +400,8 @@ export const BluetoothPrinter = {
 // Universal Android Spooler Print Engine (Rock Solid)
 // ---------------------------------------------------------
 
-function printViaAndroidSpooler(htmlContent: string) {
+function printViaAndroidSpooler(htmlContent: string, paperWidth: PaperWidth = getPaperWidth()) {
+  const m = getReceiptMetrics(paperWidth);
   // Ensure print area exists
   let printArea = document.getElementById('thermal-print-area');
   if (!printArea) {
@@ -361,11 +410,14 @@ function printViaAndroidSpooler(htmlContent: string) {
     document.body.appendChild(printArea);
   }
 
-  // Ensure thermal print stylesheet exists
-  if (!document.getElementById('thermal-print-stylesheet')) {
-    const style = document.createElement('style');
+  // Ensure thermal print stylesheet exists and reflects the active paper width
+  let style = document.getElementById('thermal-print-stylesheet') as HTMLStyleElement | null;
+  if (!style) {
+    style = document.createElement('style');
     style.id = 'thermal-print-stylesheet';
-    style.innerHTML = `
+    document.head.appendChild(style);
+  }
+  style.innerHTML = `
       #thermal-print-area {
         display: none;
       }
@@ -378,13 +430,15 @@ function printViaAndroidSpooler(htmlContent: string) {
           position: absolute !important;
           left: 0 !important;
           top: 0 !important;
-          width: 58mm !important;
+          width: ${m.contentMm} !important;
+          max-width: ${m.contentMm} !important;
           margin: 0 !important;
-          padding: 4px 6px !important;
+          padding: 2px 3px !important;
+          overflow-x: hidden !important;
           font-family: 'Arial', 'Segoe UI', Tahoma, sans-serif !important;
-          font-size: 12px !important;
+          font-size: ${m.baseFontPx}px !important;
           font-weight: 700 !important;
-          line-height: 1.35 !important;
+          line-height: 1.3 !important;
           color: #000 !important;
           background: #fff !important;
           -webkit-print-color-adjust: exact !important;
@@ -393,13 +447,11 @@ function printViaAndroidSpooler(htmlContent: string) {
           color: #000 !important;
         }
         @page {
-          size: 58mm auto;
+          size: ${m.pageMm} auto;
           margin: 0;
         }
       }
     `;
-    document.head.appendChild(style);
-  }
 
   printArea.innerHTML = htmlContent;
 
@@ -413,56 +465,60 @@ function printViaAndroidSpooler(htmlContent: string) {
 // HTML Receipts (Formatted for 58mm / 80mm paper)
 // ---------------------------------------------------------
 
-export function generateKOTHtml(data: KOTPrintData): string {
+export function generateKOTHtml(data: KOTPrintData, paperWidth: PaperWidth = getPaperWidth()): string {
+  const m = getReceiptMetrics(paperWidth);
   const isTakeaway = data.isTakeaway || data.tableNumber.toLowerCase().includes('takeaway') || data.tableNumber.toLowerCase().includes('parcel');
 
   const itemsHtml = data.items
     .map(
       (it) => `
-    <div style="display: flex; justify-content: space-between; font-weight: 800; font-size: 13px; margin: 3px 0; color: #000;">
-      <span>${it.quantity}x ${it.name}</span>
+    <div style="display: flex; justify-content: space-between; gap: 4px; font-weight: 800; font-size: ${m.baseFontPx + 1}px; margin: 3px 0; color: #000;">
+      <span style="min-width: 0; overflow-wrap: anywhere;">${it.quantity}x ${it.name}</span>
     </div>
-    ${it.notes ? `<div style="font-size: 11px; font-weight: 700; font-style: italic; color: #000; padding-left: 8px;">Note: ${it.notes}</div>` : ''}
+    ${it.notes ? `<div style="font-size: ${m.subFontPx}px; font-weight: 700; font-style: italic; color: #000; padding-left: 6px; overflow-wrap: anywhere;">Note: ${it.notes}</div>` : ''}
   `
     )
     .join('');
 
   return `
-    <div style="text-align: center; font-weight: 900; font-size: 16px; letter-spacing: 1px;">K. O. T.</div>
-    <div style="text-align: center; font-weight: 800; font-size: 12px;">HOTEL RJ RESTAURANT</div>
-    ${isTakeaway ? `<div style="text-align: center; background: #000; color: #fff !important; font-weight: 900; padding: 2px; font-size: 12px; margin: 4px 0;">*** TAKEAWAY / PARCEL ***</div>` : ''}
-    <div style="border-top: 1.5px solid #000; margin: 4px 0;"></div>
-    <div style="font-size: 16px; font-weight: 900; text-align: center; margin: 2px 0;">TABLE: ${data.tableNumber}</div>
-    <div style="display: flex; justify-content: space-between; font-size: 11px; font-weight: 700;">
-      <span>KOT #: ${data.kotNumber}</span>
-      <span style="white-space: nowrap;">${data.timestamp}</span>
+    <div style="width: 100%; max-width: ${m.contentMm}; margin: 0 auto; overflow-x: hidden; overflow-wrap: anywhere; font-size: ${m.baseFontPx}px;">
+      <div style="text-align: center; font-weight: 900; font-size: ${m.titleFontPx - 1}px; letter-spacing: 1px;">K. O. T.</div>
+      <div style="text-align: center; font-weight: 800; font-size: ${m.baseFontPx}px;">HOTEL RJ RESTAURANT</div>
+      ${isTakeaway ? `<div style="text-align: center; background: #000; color: #fff !important; font-weight: 900; padding: 2px; font-size: ${m.baseFontPx}px; margin: 4px 0;">*** TAKEAWAY / PARCEL ***</div>` : ''}
+      <div style="border-top: 1.5px solid #000; margin: 4px 0;"></div>
+      <div style="font-size: ${m.titleFontPx - 1}px; font-weight: 900; text-align: center; margin: 2px 0;">TABLE: ${data.tableNumber}</div>
+      <div style="display: flex; justify-content: space-between; gap: 4px; flex-wrap: wrap; font-size: ${m.subFontPx}px; font-weight: 700;">
+        <span>KOT #: ${data.kotNumber}</span>
+        <span style="white-space: nowrap;">${data.timestamp}</span>
+      </div>
+      <div style="font-size: ${m.subFontPx}px; font-weight: 700;">Server: <strong>${data.serverName}</strong></div>
+      <div style="border-top: 1.5px dashed #000; margin: 4px 0;"></div>
+      <div style="display: flex; justify-content: space-between; font-weight: 900; font-size: ${m.subFontPx}px;">
+        <span>ITEMS TO COOK</span>
+        <span style="flex-shrink: 0;">QTY</span>
+      </div>
+      <div style="border-top: 1.5px dashed #000; margin: 4px 0;"></div>
+      ${itemsHtml}
+      <div style="border-top: 1.5px dashed #000; margin: 5px 0;"></div>
+      ${data.orderNote ? `<div style="margin: 4px 0; font-size: ${m.subFontPx}px; font-weight: 700;"><strong>SPECIAL NOTE:</strong> ${data.orderNote}</div><div style="border-top: 1.5px dashed #000; margin: 4px 0;"></div>` : ''}
+      <div style="text-align: center; font-size: ${m.subFontPx}px; font-weight: 700; margin-top: 6px;">--- Sent to Kitchen ---</div>
     </div>
-    <div style="font-size: 11px; font-weight: 700;">Server: <strong>${data.serverName}</strong></div>
-    <div style="border-top: 1.5px dashed #000; margin: 4px 0;"></div>
-    <div style="display: flex; justify-content: space-between; font-weight: 900; font-size: 11px;">
-      <span>ITEMS TO COOK</span>
-      <span>QTY</span>
-    </div>
-    <div style="border-top: 1.5px dashed #000; margin: 4px 0;"></div>
-    ${itemsHtml}
-    <div style="border-top: 1.5px dashed #000; margin: 5px 0;"></div>
-    ${data.orderNote ? `<div style="margin: 4px 0; font-size: 11px; font-weight: 700;"><strong>SPECIAL NOTE:</strong> ${data.orderNote}</div><div style="border-top: 1.5px dashed #000; margin: 4px 0;"></div>` : ''}
-    <div style="text-align: center; font-size: 11px; font-weight: 700; margin-top: 6px;">--- Sent to Kitchen ---</div>
   `;
 }
 
-export function generateBillHtml(data: BillPrintData): string {
+export function generateBillHtml(data: BillPrintData, paperWidth: PaperWidth = getPaperWidth()): string {
+  const m = getReceiptMetrics(paperWidth);
   const isTakeaway = data.isTakeaway || data.tableNumber.toLowerCase().includes('takeaway') || data.tableNumber.toLowerCase().includes('parcel');
 
   const itemsHtml = data.items
     .map((it) => {
       const amt = ((it.price || 0) * it.quantity).toFixed(2);
       return `
-      <div style="display: flex; justify-content: space-between; gap: 6px; margin: 3px 0; font-size: 11.5px; font-weight: 700; color: #000;">
-        <span style="flex: 1;">${it.name} x${it.quantity}</span>
-        <span style="white-space: nowrap;">₹${amt}</span>
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 4px; margin: 3px 0; font-size: ${m.baseFontPx}px; font-weight: 700; color: #000;">
+        <span style="flex: 1; min-width: 0; overflow-wrap: anywhere;">${it.name} x${it.quantity}</span>
+        <span style="flex-shrink: 0; white-space: nowrap; text-align: right;">₹${amt}</span>
       </div>
-      ${it.notes ? `<div style="font-size: 10.5px; font-weight: 700; font-style: italic; color: #000; padding-left: 8px;">(${it.notes})</div>` : ''}
+      ${it.notes ? `<div style="font-size: ${m.subFontPx}px; font-weight: 700; font-style: italic; color: #000; padding-left: 6px; overflow-wrap: anywhere;">(${it.notes})</div>` : ''}
     `;
     })
     .join('');
@@ -472,75 +528,77 @@ export function generateBillHtml(data: BillPrintData): string {
   const gstAmt = data.gstRate ? (taxableAmt * data.gstRate) / 100 : 0;
 
   return `
-    <div style="text-align: center; font-weight: 900; font-size: 17px; letter-spacing: 0.5px;">HOTEL RJ</div>
-    <div style="text-align: center; font-size: 10.5px; font-weight: 700;">Where Comfort Meets Great Taste</div>
-    <div style="text-align: center; font-size: 10.5px; font-weight: 700;">Suriya Road, Bagodar, Giridih (Jharkhand)</div>
-    <div style="text-align: center; font-size: 10.5px; font-weight: 700;">Tel: 7004865824 / 7004153034</div>
-    <div style="text-align: center; font-size: 11px; font-weight: 900; margin-top: 2px; letter-spacing: 0.5px;">GSTIN: 20BGPPJ2962J1ZA</div>
-    <div style="border-top: 1.5px solid #000; margin: 4px 0;"></div>
-    <div style="text-align: center; font-weight: 900; font-size: 12px;">${(data.gstRate && data.gstRate > 0) ? 'TAX INVOICE' : 'RETAIL INVOICE / GUEST BILL'}</div>
-    ${isTakeaway ? `<div style="text-align: center; font-weight: 900; font-size: 11px; margin: 2px 0;">[ TAKEAWAY PACKING ]</div>` : ''}
-    <div style="border-top: 1.5px dashed #000; margin: 4px 0;"></div>
-    <div style="display: flex; justify-content: space-between; gap: 4px; flex-wrap: wrap; font-size: 11px; font-weight: 700;">
-      <span>Table: <strong>${data.tableNumber}</strong></span>
-      <span>Bill #: <strong>${data.billNumber}</strong></span>
-    </div>
-    <div style="display: flex; justify-content: space-between; gap: 4px; flex-wrap: wrap; font-size: 11px; font-weight: 700; margin-top: 1px;">
-      <span>Date: ${data.timestamp}</span>
-      <span>Staff: ${data.serverName}</span>
-    </div>
-    <div style="border-top: 1.5px dashed #000; margin: 4px 0;"></div>
-    <div style="display: flex; justify-content: space-between; font-weight: 900; font-size: 11.5px;">
-      <span>ITEM</span>
-      <span>AMOUNT</span>
-    </div>
-    <div style="border-top: 1.5px dashed #000; margin: 4px 0;"></div>
-    ${itemsHtml}
-    <div style="border-top: 1.5px dashed #000; margin: 4px 0;"></div>
-    <div style="display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 700;">
-      <span>Subtotal:</span>
-      <span>₹${data.subtotal.toFixed(2)}</span>
-    </div>
-    ${
-      discountAmt > 0
-        ? `
-    <div style="display: flex; justify-content: space-between; font-size: 11.5px; color: #000; font-weight: 800;">
-      <span>Discount ${data.discountPercent ? `(${data.discountPercent}%)` : ''}:</span>
-      <span>-₹${discountAmt.toFixed(2)}</span>
-    </div>`
-        : ''
-    }
-    ${
-      data.gstRate
-        ? `
-    <div style="display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 700;">
-      <span>GST (${data.gstRate}%):</span>
-      <span>₹${gstAmt.toFixed(2)}</span>
-    </div>`
-        : ''
-    }
-    <div style="border-top: 1.5px solid #000; margin: 4px 0;"></div>
-    <div style="display: flex; justify-content: space-between; font-weight: 900; font-size: 15px;">
-      <span>TOTAL:</span>
-      <span>₹${data.grandTotal.toFixed(2)}</span>
-    </div>
-    ${
-      data.paymentMode
-        ? `
-    <div style="display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 700; margin-top: 2px;">
-      <span>Paid via:</span>
-      <span style="font-weight: 900;">${data.paymentMode}</span>
-    </div>`
-        : ''
-    }
-    <div style="border-top: 1.5px solid #000; margin: 4px 0;"></div>
-    <div style="text-align: center; margin-top: 6px; font-size: 11px; font-weight: 700;">
-      <strong>Scan & Pay via UPI:</strong><br/>
-      <strong>hotelrj.info@okaxis</strong><br/>
-      (PhonePe / Google Pay / Paytm)
-    </div>
-    <div style="text-align: center; margin-top: 8px; font-size: 11px; font-weight: 900;">
-      Thank You! Visit Again Hotel RJ!
+    <div style="width: 100%; max-width: ${m.contentMm}; margin: 0 auto; overflow-x: hidden; overflow-wrap: anywhere; font-size: ${m.baseFontPx}px;">
+      <div style="text-align: center; font-weight: 900; font-size: ${m.titleFontPx}px; letter-spacing: 0.5px;">HOTEL RJ</div>
+      <div style="text-align: center; font-size: ${m.subFontPx}px; font-weight: 700;">Where Comfort Meets Great Taste</div>
+      <div style="text-align: center; font-size: ${m.subFontPx}px; font-weight: 700;">Suriya Road, Bagodar, Giridih (Jharkhand)</div>
+      <div style="text-align: center; font-size: ${m.subFontPx}px; font-weight: 700;">Tel: 7004865824 / 7004153034</div>
+      <div style="text-align: center; font-size: ${m.subFontPx}px; font-weight: 900; margin-top: 2px;">GSTIN: 20BGPPJ2962J1ZA</div>
+      <div style="border-top: 1.5px solid #000; margin: 4px 0;"></div>
+      <div style="text-align: center; font-weight: 900; font-size: ${m.baseFontPx}px;">${(data.gstRate && data.gstRate > 0) ? 'TAX INVOICE' : 'RETAIL INVOICE / GUEST BILL'}</div>
+      ${isTakeaway ? `<div style="text-align: center; font-weight: 900; font-size: ${m.subFontPx}px; margin: 2px 0;">[ TAKEAWAY PACKING ]</div>` : ''}
+      <div style="border-top: 1.5px dashed #000; margin: 4px 0;"></div>
+      <div style="display: flex; justify-content: space-between; gap: 4px; flex-wrap: wrap; font-size: ${m.subFontPx}px; font-weight: 700;">
+        <span>Table: <strong>${data.tableNumber}</strong></span>
+        <span style="white-space: nowrap;">Bill #: <strong>${data.billNumber}</strong></span>
+      </div>
+      <div style="display: flex; justify-content: space-between; gap: 4px; flex-wrap: wrap; font-size: ${m.subFontPx}px; font-weight: 700; margin-top: 1px;">
+        <span>Date: ${data.timestamp}</span>
+        <span>Staff: ${data.serverName}</span>
+      </div>
+      <div style="border-top: 1.5px dashed #000; margin: 4px 0;"></div>
+      <div style="display: flex; justify-content: space-between; gap: 4px; font-weight: 900; font-size: ${m.baseFontPx}px;">
+        <span style="min-width: 0;">ITEM</span>
+        <span style="flex-shrink: 0; white-space: nowrap;">AMOUNT</span>
+      </div>
+      <div style="border-top: 1.5px dashed #000; margin: 4px 0;"></div>
+      ${itemsHtml}
+      <div style="border-top: 1.5px dashed #000; margin: 4px 0;"></div>
+      <div style="display: flex; justify-content: space-between; gap: 4px; font-size: ${m.baseFontPx}px; font-weight: 700;">
+        <span style="min-width: 0;">Subtotal:</span>
+        <span style="flex-shrink: 0; white-space: nowrap;">₹${data.subtotal.toFixed(2)}</span>
+      </div>
+      ${
+        discountAmt > 0
+          ? `
+      <div style="display: flex; justify-content: space-between; gap: 4px; font-size: ${m.baseFontPx}px; color: #000; font-weight: 800;">
+        <span style="min-width: 0;">Discount ${data.discountPercent ? `(${data.discountPercent}%)` : ''}:</span>
+        <span style="flex-shrink: 0; white-space: nowrap;">-₹${discountAmt.toFixed(2)}</span>
+      </div>`
+          : ''
+      }
+      ${
+        data.gstRate
+          ? `
+      <div style="display: flex; justify-content: space-between; gap: 4px; font-size: ${m.baseFontPx}px; font-weight: 700;">
+        <span style="min-width: 0;">GST (${data.gstRate}%):</span>
+        <span style="flex-shrink: 0; white-space: nowrap;">₹${gstAmt.toFixed(2)}</span>
+      </div>`
+          : ''
+      }
+      <div style="border-top: 1.5px solid #000; margin: 4px 0;"></div>
+      <div style="display: flex; justify-content: space-between; gap: 4px; font-weight: 900; font-size: ${m.totalFontPx}px;">
+        <span style="min-width: 0;">TOTAL:</span>
+        <span style="flex-shrink: 0; white-space: nowrap;">₹${data.grandTotal.toFixed(2)}</span>
+      </div>
+      ${
+        data.paymentMode
+          ? `
+      <div style="display: flex; justify-content: space-between; gap: 4px; font-size: ${m.baseFontPx}px; font-weight: 700; margin-top: 2px;">
+        <span style="min-width: 0;">Paid via:</span>
+        <span style="flex-shrink: 0; white-space: nowrap; font-weight: 900;">${data.paymentMode}</span>
+      </div>`
+          : ''
+      }
+      <div style="border-top: 1.5px solid #000; margin: 4px 0;"></div>
+      <div style="text-align: center; margin-top: 6px; font-size: ${m.subFontPx}px; font-weight: 700;">
+        <strong>Scan & Pay via UPI:</strong><br/>
+        <strong>hotelrj.info@okaxis</strong><br/>
+        (PhonePe / Google Pay / Paytm)
+      </div>
+      <div style="text-align: center; margin-top: 6px; font-size: ${m.subFontPx}px; font-weight: 900;">
+        Thank You! Visit Again Hotel RJ!
+      </div>
     </div>
   `;
 }
@@ -575,41 +633,44 @@ function line32(left: string, right: string = '', width = 32): string {
   return left + ' '.repeat(spaceCount) + right + '\n';
 }
 
-function generateKOTEscPos(data: KOTPrintData): Uint8Array {
+function generateKOTEscPos(data: KOTPrintData, paperWidth: PaperWidth = getPaperWidth()): Uint8Array {
+  const cols = getReceiptMetrics(paperWidth).escCols;
+  const eqLine = '='.repeat(cols) + '\n';
+  const dashLine = '-'.repeat(cols) + '\n';
   let s = '';
   s += CMD.INIT;
   s += CMD.ALIGN_CENTER;
   s += CMD.BOLD_ON;
-  s += '================================\n';
+  s += eqLine;
   s += `${CMD.DOUBLE_ON}K. O. T.${CMD.DOUBLE_OFF}\n`;
   s += 'HOTEL RJ RESTAURANT\n';
   if (data.isTakeaway || data.tableNumber.toLowerCase().includes('parcel') || data.tableNumber.toLowerCase().includes('takeaway')) {
     s += '*** TAKEAWAY / PARCEL ***\n';
   }
-  s += '================================\n';
+  s += eqLine;
   s += CMD.BOLD_OFF;
 
   s += CMD.ALIGN_LEFT;
   s += `${CMD.BOLD_ON}${CMD.DOUBLE_ON}TABLE: ${data.tableNumber}${CMD.DOUBLE_OFF}${CMD.BOLD_OFF}\n`;
-  s += line32(`KOT: #${data.kotNumber}`, `Time: ${data.timestamp}`);
-  s += line32(`Server: ${data.serverName}`, '');
-  s += '--------------------------------\n';
-  s += line32('QTY  ITEM', '');
-  s += '--------------------------------\n';
+  s += line32(`KOT: #${data.kotNumber}`, `Time: ${data.timestamp}`, cols);
+  s += line32(`Server: ${data.serverName}`, '', cols);
+  s += dashLine;
+  s += line32('QTY  ITEM', '', cols);
+  s += dashLine;
 
   s += CMD.BOLD_ON;
   for (const item of data.items) {
-    s += line32(`${item.quantity}x  ${item.name}`, '');
+    s += line32(`${item.quantity}x  ${item.name}`, '', cols);
     if (item.notes) {
       s += `     * NOTE: ${item.notes}\n`;
     }
   }
   s += CMD.BOLD_OFF;
 
-  s += '--------------------------------\n';
+  s += dashLine;
   if (data.orderNote) {
     s += `SPECIAL INSTRUCTIONS:\n${data.orderNote}\n`;
-    s += '--------------------------------\n';
+    s += dashLine;
   }
 
   s += CMD.ALIGN_CENTER;
@@ -620,7 +681,10 @@ function generateKOTEscPos(data: KOTPrintData): Uint8Array {
   return strToBytes(s);
 }
 
-function generateBillEscPos(data: BillPrintData): Uint8Array {
+function generateBillEscPos(data: BillPrintData, paperWidth: PaperWidth = getPaperWidth()): Uint8Array {
+  const cols = getReceiptMetrics(paperWidth).escCols;
+  const eqLine = '='.repeat(cols) + '\n';
+  const dashLine = '-'.repeat(cols) + '\n';
   let s = '';
   s += CMD.INIT;
   s += CMD.ALIGN_CENTER;
@@ -630,48 +694,49 @@ function generateBillEscPos(data: BillPrintData): Uint8Array {
   s += 'Suriya Road, Bagodar (Giridih)\n';
   s += 'Ph: 7004865824 / 7004153034\n';
   s += 'GSTIN: 20BGPPJ2962J1ZA\n';
-  s += '================================\n';
+  s += eqLine;
   s += (data.gstRate && data.gstRate > 0) ? 'TAX INVOICE\n' : 'RETAIL INVOICE / GUEST BILL\n';
   if (data.isTakeaway || data.tableNumber.toLowerCase().includes('parcel') || data.tableNumber.toLowerCase().includes('takeaway')) {
     s += '[ TAKEAWAY PARCEL ]\n';
   }
-  s += '================================\n';
+  s += eqLine;
   s += CMD.BOLD_OFF;
 
   s += CMD.ALIGN_LEFT;
   s += CMD.BOLD_ON;
-  s += line32(`Bill: ${data.billNumber}`, `Table: ${data.tableNumber}`);
-  s += line32(`Date: ${data.timestamp}`, `Staff: ${data.serverName}`);
-  s += '--------------------------------\n';
-  s += line32('ITEM              QTY     AMT', '');
-  s += '--------------------------------\n';
+  s += line32(`Bill: ${data.billNumber}`, `Table: ${data.tableNumber}`, cols);
+  s += line32(`Date: ${data.timestamp}`, `Staff: ${data.serverName}`, cols);
+  s += dashLine;
+  s += line32('ITEM', 'AMT', cols);
+  s += dashLine;
 
+  const maxNameLen = cols >= 48 ? 30 : 16;
   for (const item of data.items) {
     const itemAmt = ((item.price || 0) * item.quantity).toFixed(2);
-    const itemNameShort = item.name.length > 17 ? item.name.substring(0, 16) + '.' : item.name;
+    const itemNameShort = item.name.length > maxNameLen ? item.name.substring(0, maxNameLen - 1) + '.' : item.name;
     const leftCol = `${itemNameShort} x${item.quantity}`;
-    s += line32(leftCol, `Rs.${itemAmt}`);
+    s += line32(leftCol, `Rs.${itemAmt}`, cols);
   }
 
-  s += '--------------------------------\n';
-  s += line32('Subtotal:', `Rs.${data.subtotal.toFixed(2)}`);
+  s += dashLine;
+  s += line32('Subtotal:', `Rs.${data.subtotal.toFixed(2)}`, cols);
   if (data.discount && data.discount > 0) {
     const discLabel = data.discountPercent ? `Discount (${data.discountPercent}%):` : 'Discount:';
-    s += line32(discLabel, `-Rs.${data.discount.toFixed(2)}`);
+    s += line32(discLabel, `-Rs.${data.discount.toFixed(2)}`, cols);
   }
   if (data.gstRate && data.gstRate > 0) {
     const taxableAmt = Math.max(0, data.subtotal - (data.discount || 0));
     const gstAmt = (taxableAmt * data.gstRate) / 100;
-    s += line32(`GST (${data.gstRate}%):`, `Rs.${gstAmt.toFixed(2)}`);
+    s += line32(`GST (${data.gstRate}%):`, `Rs.${gstAmt.toFixed(2)}`, cols);
   }
-  s += '================================\n';
+  s += eqLine;
   s += CMD.BOLD_ON;
-  s += `${CMD.DOUBLE_ON}${line32('TOTAL:', `Rs.${data.grandTotal.toFixed(2)}`, 16)}${CMD.DOUBLE_OFF}`;
+  s += `${CMD.DOUBLE_ON}${line32('TOTAL:', `Rs.${data.grandTotal.toFixed(2)}`, Math.floor(cols / 2))}${CMD.DOUBLE_OFF}`;
   s += CMD.BOLD_OFF;
-  s += '================================\n';
+  s += eqLine;
   if (data.paymentMode) {
-    s += line32('Paid via:', data.paymentMode);
-    s += '--------------------------------\n';
+    s += line32('Paid via:', data.paymentMode, cols);
+    s += dashLine;
   }
 
   s += CMD.ALIGN_CENTER;

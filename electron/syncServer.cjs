@@ -117,6 +117,7 @@ class LocalSyncServer {
     this.activeWaiters = new Map();
     this.syncToken = loadOrCreateToken();
     this.failedAuth = new Map(); // ip -> { count, until }
+    this.lastListenError = null;
   }
 
   /** Returns true if the request may proceed. Writes the error response itself when it may not. */
@@ -1188,10 +1189,12 @@ class LocalSyncServer {
     });
 
     this.server.on('error', (err) => {
-      logger.error('SyncServer', `Sync Server error on port ${this.port}`, err);
+      this.lastListenError = `${err.code || 'ERR'}: ${err.message}`;
+      logger.error('SyncServer', `Sync Server error on port ${this.port}: ${this.lastListenError}`, err);
     });
 
     this.server.listen(this.port, '0.0.0.0', () => {
+      this.lastListenError = null;
       console.log(`Hotel RJ Counter Sync Server running at http://${this.localIp}:${this.port}`);
     });
   }
@@ -1217,11 +1220,14 @@ class LocalSyncServer {
   }
 
   getServerInfo() {
+    this.localIp = this.detectLocalIp();
     return {
       ip: this.localIp,
       port: this.port,
       url: `http://${this.localIp}:${this.port}`,
       token: this.syncToken,
+      listening: Boolean(this.server && this.server.listening),
+      listenError: this.lastListenError,
     };
   }
 

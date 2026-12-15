@@ -107,7 +107,7 @@ app.on('window-all-closed', () => {
 // -------------------------------------------------------------
 
 // Silent Background Thermal Printing (Windows Bluetooth or USB)
-ipcMain.handle('print-thermal', async (event, { html, deviceName }) => {
+ipcMain.handle('print-thermal', async (event, { html, deviceName, paperWidth }) => {
   return new Promise((resolve) => {
     try {
       const printWin = new BrowserWindow({
@@ -118,26 +118,33 @@ ipcMain.handle('print-thermal', async (event, { html, deviceName }) => {
         },
       });
 
+      const is80mm = paperWidth === '80mm';
+      const pageMm = is80mm ? '80mm' : '58mm';
+      // 58mm rolls have ~48mm printable width (use 46mm for safe margins); 80mm rolls have ~72mm printable width
+      const contentMm = is80mm ? '72mm' : '46mm';
+
       const fullHtml = `
         <!DOCTYPE html>
         <html>
           <head>
             <meta charset="utf-8" />
             <style>
-              @page { size: 58mm auto; margin: 0; }
+              @page { size: ${pageMm} auto; margin: 0; }
               * {
                 box-sizing: border-box;
                 color: #000 !important;
                 -webkit-print-color-adjust: exact;
               }
               body {
-                width: 58mm;
+                width: ${contentMm};
+                max-width: ${contentMm};
                 margin: 0;
-                padding: 4px 6px;
+                padding: 2px 3px;
+                overflow-x: hidden;
                 font-family: 'Arial', 'Segoe UI', Tahoma, sans-serif;
-                font-size: 12px;
+                font-size: ${is80mm ? '12px' : '10.5px'};
                 font-weight: 700;
-                line-height: 1.35;
+                line-height: 1.3;
                 color: #000;
                 background: #fff;
                 -webkit-font-smoothing: none;

@@ -4,7 +4,7 @@ contextBridge.exposeInMainWorld('ElectronAPI', {
   isElectron: true,
 
   // Windows Thermal Printing (Silent background print)
-  printThermal: (html, deviceName) => ipcRenderer.invoke('print-thermal', { html, deviceName }),
+  printThermal: (html, deviceName, paperWidth) => ipcRenderer.invoke('print-thermal', { html, deviceName, paperWidth }),
 
   // Get all Windows installed / paired printers
   getPrinters: () => ipcRenderer.invoke('get-printers'),
