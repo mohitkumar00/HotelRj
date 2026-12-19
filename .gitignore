@@ -31,3 +31,5 @@ menu_source/
 .env.*
 !.env.example
 .tmp_chrome/
+*.keystore
+*.jks
