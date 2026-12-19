@@ -195,6 +195,67 @@ ipcMain.handle('print-thermal', async (event, { html, deviceName, paperWidth }) 
   });
 });
 
+// A4 Tax Invoice Print / Save as PDF Dialog (Electron)
+ipcMain.handle('print-a4', async (event, { html, title }) => {
+  return new Promise((resolve) => {
+    try {
+      const printWin = new BrowserWindow({
+        width: 850,
+        height: 1100,
+        show: false,
+        title: title || 'Hotel RJ - Tax Invoice',
+        webPreferences: {
+          nodeIntegration: false,
+          contextIsolation: true,
+        },
+      });
+
+      const fullHtml = `
+        <!DOCTYPE html>
+        <html>
+          <head>
+            <meta charset="utf-8" />
+            <title>${title || 'Hotel RJ - Tax Invoice'}</title>
+            <style>
+              @page { size: A4; margin: 12mm; }
+              * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+              body { margin: 0; padding: 0; background: #fff; color: #0f172a; }
+            </style>
+          </head>
+          <body>
+            ${html}
+          </body>
+        </html>
+      `;
+
+      printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(fullHtml)}`);
+      printWin.webContents.on('did-finish-load', () => {
+        printWin.webContents.print(
+          {
+            silent: false,
+            printBackground: true,
+            pageSize: 'A4',
+          },
+          (success, failureReason) => {
+            resolve(success ? { success: true, method: 'A4 Print / PDF' } : { success: false, error: failureReason || 'Cancelled' });
+            try {
+              printWin.close();
+            } catch {}
+          }
+        );
+      });
+      printWin.webContents.on('did-fail-load', (e, code, desc) => {
+        resolve({ success: false, error: desc });
+        try {
+          printWin.close();
+        } catch {}
+      });
+    } catch (err) {
+      resolve({ success: false, error: err.message });
+    }
+  });
+});
+
 // Get installed Windows printers (Bluetooth & USB)
 ipcMain.handle('get-printers', async () => {
   try {
@@ -254,6 +315,16 @@ ipcMain.handle('set-manager-pin', (event, record) => {
 // Sync tables broadcast from counter window
 ipcMain.on('sync-tables', (event, tables) => {
   syncServer.updateState(tables);
+});
+
+// Get persisted active tables state from Counter DB
+ipcMain.handle('get-active-tables', () => {
+  return syncServer.tablesState;
+});
+
+// Allocate next global daily KOT number
+ipcMain.handle('get-next-kot-number', () => {
+  return db.getNextKotNumber();
 });
 
 // Get connected waiters list

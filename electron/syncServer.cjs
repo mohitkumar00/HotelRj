@@ -46,6 +46,59 @@ function safeEqual(a, b) {
   return x.length > 0 && x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
+function mergeActiveTableOrders(localTable, remoteTable) {
+  const rTime = remoteTable.updatedAt || 0;
+  const lTime = localTable.updatedAt || 0;
+  const remoteWins = rTime >= lTime;
+  const winner = remoteWins ? remoteTable : localTable;
+  const loser = remoteWins ? localTable : remoteTable;
+
+  const mergedRemoved = {
+    ...(loser.removedItems || {}),
+    ...(winner.removedItems || {}),
+  };
+  for (const id of Object.keys(mergedRemoved)) {
+    mergedRemoved[id] = Math.max(
+      (loser.removedItems && loser.removedItems[id]) || 0,
+      (winner.removedItems && winner.removedItems[id]) || 0
+    );
+  }
+
+  const mergedItems = { ...(winner.items || {}) };
+
+  for (const [id, loserRec] of Object.entries(loser.items || {})) {
+    const winnerRec = mergedItems[id];
+    const removedAt = mergedRemoved[id] || 0;
+
+    if (!winnerRec) {
+      if (loserRec && loserRec.updatedAt && loserRec.updatedAt > removedAt) {
+        mergedItems[id] = loserRec;
+      }
+      continue;
+    }
+
+    const wItemTime = winnerRec.updatedAt || 0;
+    const lItemTime = loserRec.updatedAt || 0;
+    if (lItemTime > wItemTime) {
+      mergedItems[id] = {
+        ...loserRec,
+        firedCount: Math.max(winnerRec.firedCount || 0, loserRec.firedCount || 0),
+      };
+    } else if ((loserRec.firedCount || 0) > (winnerRec.firedCount || 0)) {
+      mergedItems[id] = {
+        ...winnerRec,
+        firedCount: loserRec.firedCount,
+      };
+    }
+  }
+
+  return {
+    ...winner,
+    items: mergedItems,
+    ...(Object.keys(mergedRemoved).length > 0 ? { removedItems: mergedRemoved } : {}),
+  };
+}
+
 function mergeTables(local, remote) {
   if (!remote || typeof remote !== 'object') return local;
   const merged = { ...local };
@@ -80,18 +133,19 @@ function mergeTables(local, remote) {
       continue;
     }
 
-    // Rule 3: Remote is strictly newer -> remote is authoritative
+    // Rule 3: Remote is strictly newer -> merge active items without dropping concurrent adds
     if (rTime > lTime) {
-      merged[tableId] = remoteTable;
+      merged[tableId] = mergeActiveTableOrders(localTable, remoteTable);
       continue;
     }
 
-    // Rule 4: Local is strictly newer -> local is authoritative
+    // Rule 4: Local is strictly newer -> merge active items without dropping concurrent adds
     if (lTime > rTime) {
+      merged[tableId] = mergeActiveTableOrders(localTable, remoteTable);
       continue;
     }
 
-    // Rule 5: Timestamps are equal -> vacant wins, or adopt remote
+    // Rule 5: Timestamps are equal -> vacant wins, or merge active items
     if (remoteTable.status === 'vacant' || localTable.status === 'vacant') {
       const vacantTbl = remoteTable.status === 'vacant' ? remoteTable : localTable;
       merged[tableId] = {
@@ -100,7 +154,7 @@ function mergeTables(local, remote) {
         items: {},
       };
     } else {
-      merged[tableId] = remoteTable;
+      merged[tableId] = mergeActiveTableOrders(localTable, remoteTable);
     }
   }
   return merged;
@@ -111,7 +165,7 @@ class LocalSyncServer {
     this.server = null;
     this.port = 5050;
     this.localIp = this.detectLocalIp();
-    this.tablesState = {};
+    this.tablesState = db.getActiveTables() || {};
     this.onUpdateCallback = null;
     this.onWaitersUpdateCallback = null;
     this.activeWaiters = new Map();
@@ -202,6 +256,9 @@ class LocalSyncServer {
 
     this.pruneWaiters();
     this.notifyWaitersUpdated();
+    if (cleanClientId && name && name !== 'Server 1' && name !== 'Waiter') {
+      db.setWaiterIdentity(cleanClientId, name);
+    }
     logger.warn('SyncServer', `Waiter activity: "${name}" (${cleanIp}${cleanClientId ? ` / ${cleanClientId.slice(0, 8)}` : ''}) on table "${activeTable || '-'}"`);
   }
 
@@ -350,8 +407,9 @@ class LocalSyncServer {
           try {
             const data = JSON.parse(body || '{}');
             this.recordWaiter(clientIp, data.serverName, data.activeTable, data.deviceInfo, data.clientId);
+            const rememberedServerName = data.clientId ? db.getWaiterIdentity(data.clientId) : null;
             res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ success: true, connectedWaiters: this.getWaitersList().length }));
+            res.end(JSON.stringify({ success: true, connectedWaiters: this.getWaitersList().length, rememberedServerName }));
           } catch (e) {
             res.writeHead(400, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ error: e.message }));
@@ -360,10 +418,24 @@ class LocalSyncServer {
         return;
       }
 
+      if (req.method === 'POST' && url.pathname === '/api/kot/next') {
+        try {
+          const allocated = db.getNextKotNumber();
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true, ...allocated }));
+        } catch (e) {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: false, error: e.message }));
+        }
+        return;
+      }
+
       if (req.method === 'GET' && url.pathname === '/api/tables') {
+        const clientId = url.searchParams.get('clientId') || '';
+        const rememberedServerName = clientId ? db.getWaiterIdentity(clientId) : null;
         logger.warn('SyncServer', `GET /api/tables from ${clientIp}`);
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: true, tables: this.tablesState }));
+        res.end(JSON.stringify({ success: true, tables: this.tablesState, rememberedServerName }));
         return;
       }
 
@@ -384,19 +456,18 @@ class LocalSyncServer {
               if (data.serverName) {
                 this.recordWaiter(clientIp, data.serverName, data.activeTable, data.deviceInfo, data.clientId);
               }
-              if (data.activeTable && data.tables[data.activeTable]) {
-                data.tables[data.activeTable].updatedAt = Math.max(
-                  data.tables[data.activeTable].updatedAt || 0,
-                  Date.now()
-                );
+              if (data.activeTable && data.tables[data.activeTable] && !data.tables[data.activeTable].updatedAt) {
+                data.tables[data.activeTable].updatedAt = Date.now();
               }
               this.tablesState = mergeTables(this.tablesState, data.tables);
+              db.saveActiveTables(this.tablesState);
               if (this.onUpdateCallback) {
                 this.onUpdateCallback(this.tablesState, data.tables);
               }
+              const rememberedServerName = data.clientId ? db.getWaiterIdentity(data.clientId) : null;
               logger.warn('SyncServer', `POST /api/tables synced from ${clientIp} (${data.serverName || 'Waiter'})`);
               res.writeHead(200, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ success: true, tables: this.tablesState }));
+              res.end(JSON.stringify({ success: true, tables: this.tablesState, rememberedServerName }));
             } else {
               res.writeHead(400, { 'Content-Type': 'application/json' });
               res.end(JSON.stringify({ error: 'Missing tables payload' }));
@@ -529,6 +600,7 @@ class LocalSyncServer {
                 generalNote: '',
                 updatedAt: Date.now(),
               };
+              db.saveActiveTables(this.tablesState);
 
               if (this.onUpdateCallback) {
                 this.onUpdateCallback(this.tablesState, { [bill.tableId]: this.tablesState[bill.tableId] });
@@ -1217,6 +1289,7 @@ class LocalSyncServer {
 
   updateState(newTables) {
     this.tablesState = mergeTables(this.tablesState, newTables);
+    db.saveActiveTables(this.tablesState);
   }
 
   getServerInfo() {

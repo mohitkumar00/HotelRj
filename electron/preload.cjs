@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('ElectronAPI', {
 
   // Windows Thermal Printing (Silent background print)
   printThermal: (html, deviceName, paperWidth) => ipcRenderer.invoke('print-thermal', { html, deviceName, paperWidth }),
+  printA4: (html, title) => ipcRenderer.invoke('print-a4', { html, title }),
 
   // Get all Windows installed / paired printers
   getPrinters: () => ipcRenderer.invoke('get-printers'),
@@ -21,6 +22,8 @@ contextBridge.exposeInMainWorld('ElectronAPI', {
 
   // Broadcast tables update to sync server
   syncTables: (tables) => ipcRenderer.send('sync-tables', tables),
+  getActiveTables: () => ipcRenderer.invoke('get-active-tables'),
+  getNextKotNumber: () => ipcRenderer.invoke('get-next-kot-number'),
 
   // Listen for table updates from other devices (waiter phones)
   onSyncUpdate: (callback) => {

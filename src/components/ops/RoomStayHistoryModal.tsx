@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { History, Printer, Share2, X } from 'lucide-react';
+import { FileText, History, Printer, Share2, X } from 'lucide-react';
 import { RoomStayRecord } from '../../types/roomStay';
 import {
+  generateRoomBillA4Html,
   generateRoomBillThermalHtml,
   generateRoomBillWhatsAppText,
 } from '../../utils/roomBilling';
@@ -111,6 +112,7 @@ export const RoomStayHistoryModal: React.FC<RoomStayHistoryModalProps> = ({
                     {s.checkOutDate ? ` → Out: ${s.checkOutDate}` : ''}
                     {s.billNumber ? ` • Bill #${s.billNumber}` : ''}
                     {s.paymentMethod ? ` • ${s.paymentMethod.toUpperCase()}` : ''}
+                    {s.customerGstin ? ` • GSTIN: ${s.customerGstin}` : ''}
                   </p>
                 </div>
 
@@ -132,6 +134,19 @@ export const RoomStayHistoryModal: React.FC<RoomStayHistoryModalProps> = ({
                         title="Reprint 58mm Bill"
                       >
                         <Printer className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          BluetoothPrinter.printA4Html(
+                            generateRoomBillA4Html(s, s.billNumber || s.id, HOTEL_INFO.name),
+                            `RoomInvoice_${s.billNumber || s.id}`
+                          )
+                        }
+                        className="p-2 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 text-sky-300"
+                        title="Print / Save A4 Tax Invoice"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"

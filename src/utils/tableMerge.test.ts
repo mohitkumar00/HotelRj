@@ -86,4 +86,49 @@ describe('mergeTables', () => {
     const local = { 'T-1': table() };
     expect(mergeTables(local, null as any)).toBe(local);
   });
+
+  it('merges concurrent item additions across devices when items have updatedAt', () => {
+    const local = {
+      'T-1': table({
+        updatedAt: 100,
+        items: {
+          a: { item, quantity: 1, firedCount: 0, updatedAt: 100 },
+        },
+      }),
+    };
+    const remote = {
+      'T-1': table({
+        updatedAt: 120,
+        items: {
+          b: { item: itemB, quantity: 1, firedCount: 0, updatedAt: 120 },
+        },
+      }),
+    };
+    const merged = mergeTables(local, remote)['T-1'];
+    expect(merged.items.a?.quantity).toBe(1);
+    expect(merged.items.b?.quantity).toBe(1);
+  });
+
+  it('respects removedItems tombstone when an item with updatedAt was explicitly deleted', () => {
+    const local = {
+      'T-1': table({
+        updatedAt: 100,
+        items: {
+          a: { item, quantity: 1, firedCount: 0, updatedAt: 100 },
+        },
+      }),
+    };
+    const remote = {
+      'T-1': table({
+        updatedAt: 150,
+        items: {
+          b: { item: itemB, quantity: 1, firedCount: 0, updatedAt: 120 },
+        },
+        removedItems: { a: 150 },
+      }),
+    };
+    const merged = mergeTables(local, remote)['T-1'];
+    expect(merged.items.a).toBeUndefined();
+    expect(merged.items.b?.quantity).toBe(1);
+  });
 });

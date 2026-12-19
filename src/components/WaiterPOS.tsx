@@ -29,6 +29,7 @@ import {
   SettleBillPayload,
 } from '../utils/analyticsApi';
 import { mergeTables, type TableOrder, type WaiterItemRecord } from '../utils/tableMerge';
+import { localDateString } from '../utils/dates';
 import type { ConnectedWaiter, SyncServerInfo } from './pos/types';
 import { ALL_TABLE_IDS } from './pos/constants';
 import { ManagerMenuModal } from './pos/ManagerMenuModal';
@@ -63,6 +64,9 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
   const [isEditingServer, setIsEditingServer] = useState(false);
   const [tempServerName, setTempServerName] = useState<string>(serverName);
   const [posStaffList, setPosStaffList] = useState<StaffMember[]>([]);
+  const [isServerPromptOpen, setIsServerPromptOpen] = useState(false);
+  const [promptServerInput, setPromptServerInput] = useState('');
+  const pendingKotAfterNameRef = useRef(false);
   const serverNameRef = useRef(serverName);
   serverNameRef.current = serverName;
   const activeTableRef = useRef(activeTable);
@@ -76,7 +80,7 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
         }
       })
       .catch(() => {});
-  }, [isEditingServer]);
+  }, [isEditingServer, isServerPromptOpen]);
 
   // Stable client device ID for waiter hardware (deduplicates heartbeat presence on Counter POS)
   const waiterClientIdRef = useRef<string>('');
@@ -169,11 +173,37 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
   const [isSyncConnected, setIsSyncConnected] = useState<boolean>(false);
   const lastBgSyncLogRef = useRef<number>(0);
 
+  const restoreRememberedServerName = useCallback((remembered?: string | null) => {
+    const clean = String(remembered || '').trim();
+    if (!clean || clean === 'Server 1' || clean === 'Waiter') return;
+    if (serverNameRef.current === 'Server 1') {
+      setServerName(clean);
+      try {
+        localStorage.setItem('hotel_rj_server_name', clean);
+      } catch {}
+    }
+  }, []);
+
   const commitServerName = useCallback((newName: string) => {
     const trimmed = newName.trim() || 'Server 1';
     setServerName(trimmed);
     localStorage.setItem('hotel_rj_server_name', trimmed);
     setIsEditingServer(false);
+    setIsServerPromptOpen(false);
+
+    // Update active table's serverName if it currently has items or is open
+    const curTblId = activeTableRef.current;
+    setTables((prev) => {
+      const cur = prev[curTblId];
+      if (!cur || cur.serverName === trimmed) return prev;
+      return {
+        ...prev,
+        [curTblId]: {
+          ...cur,
+          serverName: trimmed,
+        },
+      };
+    });
 
     // Immediately notify counter of new name if connected
     if (!isElectron && counterSyncUrl.trim() && isSyncConnected) {
@@ -246,9 +276,20 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
     );
   }, []);
 
-  // Helper to push tables to Windows Counter PC over local Wi-Fi
+  const tablesRef = useRef(tables);
+  tablesRef.current = tables;
+  const pushInFlightRef = useRef<boolean>(false);
+  const pendingPushRef = useRef<boolean>(false);
+
+  // Helper to push tables to Windows Counter PC over local Wi-Fi (serialized to prevent out-of-order overwrites)
   const pushTablesToCounter = useCallback(async (currentTables: { [tableId: string]: TableOrder }) => {
     if (isElectron || !counterSyncUrl.trim()) return;
+    if (pushInFlightRef.current) {
+      pendingPushRef.current = true;
+      return;
+    }
+    pushInFlightRef.current = true;
+
     let cleanUrl = counterSyncUrl.trim();
     if (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://')) {
       cleanUrl = `http://${cleanUrl}`;
@@ -268,7 +309,7 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
         body: JSON.stringify({
           tables: currentTables,
           serverName: serverNameRef.current,
-          activeTable,
+          activeTable: activeTableRef.current,
           clientId: waiterClientIdRef.current,
           deviceInfo: Capacitor.isNativePlatform() ? 'Android APK' : 'Mobile Web Browser',
         }),
@@ -277,15 +318,12 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
       if (res.ok) {
         setIsSyncConnected(true);
         const data = await res.json();
+        if (data?.rememberedServerName) {
+          restoreRememberedServerName(data.rememberedServerName);
+        }
         if (data?.tables) {
           isIncomingSyncRef.current = true;
-          setTables((prev) => {
-            const merged = mergeTables(prev, data.tables);
-            if (activeTable && prev[activeTable]) {
-              merged[activeTable] = prev[activeTable];
-            }
-            return merged;
-          });
+          setTables((prev) => mergeTables(prev, data.tables));
         }
       } else {
         setIsSyncConnected(false);
@@ -294,8 +332,14 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
     } catch (err: any) {
       logBgSyncWarning('Background push', err, cleanUrl, Date.now() - startMs);
       setIsSyncConnected(false);
+    } finally {
+      pushInFlightRef.current = false;
+      if (pendingPushRef.current) {
+        pendingPushRef.current = false;
+        pushTablesToCounter(tablesRef.current);
+      }
     }
-  }, [isElectron, counterSyncUrl, activeTable, logBgSyncWarning]);
+  }, [isElectron, counterSyncUrl, logBgSyncWarning, restoreRememberedServerName]);
 
   // Full 2-way sync helper: Sends local tables and receives latest counter state
   const performManualSync = useCallback(async (customUrl?: string) => {
@@ -335,6 +379,9 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
       if (postRes.ok) {
         const data = await postRes.json();
         setIsSyncConnected(true);
+        if (data?.rememberedServerName) {
+          restoreRememberedServerName(data.rememberedServerName);
+        }
         if (data?.tables) {
           isIncomingSyncRef.current = true;
           setTables((prev) => mergeTables(prev, data.tables));
@@ -545,7 +592,7 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
     };
   }, [isElectron, performManualSync, counterSyncUrl]);
 
-  // Windows: Query Sync Server Info on mount
+  // Windows: Query Sync Server Info & restore persisted active tables on mount
   useEffect(() => {
     if (isElectron && (window as any).ElectronAPI?.getSyncInfo) {
       (window as any).ElectronAPI.getSyncInfo()
@@ -559,6 +606,16 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
         .catch((err: any) => {
           Logger.warn('Sync', `Could not query sync info: ${err?.message}`);
         });
+    }
+    if (isElectron && (window as any).ElectronAPI?.getActiveTables) {
+      (window as any).ElectronAPI.getActiveTables()
+        .then((persisted: any) => {
+          if (persisted && typeof persisted === 'object' && Object.keys(persisted).length > 0) {
+            isIncomingSyncRef.current = true;
+            setTables((prev) => mergeTables(prev, persisted));
+          }
+        })
+        .catch(() => {});
     }
   }, [isElectron]);
 
@@ -603,7 +660,7 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (currentToken.trim()) headers['X-Sync-Token'] = currentToken.trim();
 
-        await fetch(`${cleanUrl}/api/waiter/heartbeat`, {
+        const hbRes = await fetch(`${cleanUrl}/api/waiter/heartbeat`, {
           method: 'POST',
           headers,
           body: JSON.stringify({
@@ -614,6 +671,12 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
           }),
           signal: AbortSignal.timeout(5000),
         });
+        if (hbRes.ok) {
+          const hbData = await hbRes.json().catch(() => null);
+          if (hbData?.rememberedServerName) {
+            restoreRememberedServerName(hbData.rememberedServerName);
+          }
+        }
       } catch (err: any) {
         logBgSyncWarning('Heartbeat', err, cleanUrl, Date.now() - hbStart);
       }
@@ -685,19 +748,26 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
         const headers: Record<string, string> = {};
         if (currentToken.trim()) headers['X-Sync-Token'] = currentToken.trim();
 
-        const res = await fetch(`${cleanUrl}/api/tables`, { headers, signal: AbortSignal.timeout(5000) });
+        const res = await fetch(
+          `${cleanUrl}/api/tables?clientId=${encodeURIComponent(waiterClientIdRef.current)}`,
+          { headers, signal: AbortSignal.timeout(5000) }
+        );
         if (res.ok) {
           const data = await res.json();
           if (isMounted) {
             setIsSyncConnected(true);
+            if (data?.rememberedServerName) {
+              restoreRememberedServerName(data.rememberedServerName);
+            }
             if (data?.tables) {
               isIncomingSyncRef.current = true;
+              const curTableId = activeTableRef.current;
               setTables((prev) => {
                 const merged = mergeTables(prev, data.tables);
-                const cur = prev[activeTable];
+                const cur = prev[curTableId];
                 const hasUnfired = cur && Object.values(cur.items || {}).some(it => (it.quantity || 0) > (it.firedCount || 0));
-                if (hasUnfired && cur) {
-                  merged[activeTable] = cur;
+                if (hasUnfired && cur && (cur.updatedAt || 0) >= (merged[curTableId]?.updatedAt || 0)) {
+                  merged[curTableId] = cur;
                 }
                 return merged;
               });
@@ -1104,23 +1174,28 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
     };
 
     triggerHaptic(35);
+    const now = Date.now();
     setTables((prev) => {
       const existingTable = prev[activeTable] || {
         tableId: activeTable,
-        serverName,
+        serverName: serverNameRef.current,
         openedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         status: 'active',
         kotNumber: 1,
         items: {},
       };
+      const nextRemoved = existingTable.removedItems ? { ...existingTable.removedItems } : undefined;
+      if (nextRemoved) delete nextRemoved[customId];
 
       return {
         ...prev,
         [activeTable]: {
           ...existingTable,
+          serverName: serverNameRef.current,
           status: 'active',
           openedAt: existingTable.openedAt || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          updatedAt: Date.now(),
+          updatedAt: now,
+          ...(nextRemoved ? { removedItems: nextRemoved } : {}),
           items: {
             ...existingTable.items,
             [customId]: {
@@ -1128,6 +1203,7 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
               quantity: Math.max(1, customQuantity),
               notes: customNotes.trim(),
               firedCount: 0,
+              updatedAt: now,
             },
           },
         },
@@ -1153,10 +1229,11 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
       return;
     }
     triggerHaptic(30);
+    const now = Date.now();
     setTables((prev) => {
       const existingTable = prev[activeTable] || {
         tableId: activeTable,
-        serverName,
+        serverName: serverNameRef.current,
         openedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         status: 'active',
         kotNumber: 1,
@@ -1165,14 +1242,18 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
 
       const existingRecord = existingTable.items[item.id];
       const newQty = (existingRecord?.quantity || 0) + 1;
+      const nextRemoved = existingTable.removedItems ? { ...existingTable.removedItems } : undefined;
+      if (nextRemoved) delete nextRemoved[item.id];
 
       return {
         ...prev,
         [activeTable]: {
           ...existingTable,
+          serverName: serverNameRef.current,
           status: 'active',
           openedAt: existingTable.openedAt || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          updatedAt: Date.now(),
+          updatedAt: now,
+          ...(nextRemoved ? { removedItems: nextRemoved } : {}),
           items: {
             ...existingTable.items,
             [item.id]: {
@@ -1180,6 +1261,7 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
               quantity: newQty,
               notes: existingRecord?.notes || '',
               firedCount: existingRecord?.firedCount || 0,
+              updatedAt: now,
             },
           },
         },
@@ -1201,19 +1283,23 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
       return;
     }
 
+    const now = Date.now();
     setTables((prev) => {
       const curTable = prev[activeTable];
       if (!curTable || !curTable.items[itemId]) return prev;
 
       const rec = curTable.items[itemId];
       const newItems = { ...curTable.items };
+      const nextRemoved = { ...(curTable.removedItems || {}) };
 
       if (rec.quantity <= 1) {
         delete newItems[itemId];
+        nextRemoved[itemId] = now;
       } else {
         newItems[itemId] = {
           ...rec,
           quantity: rec.quantity - 1,
+          updatedAt: now,
         };
       }
 
@@ -1224,8 +1310,9 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
         [activeTable]: {
           ...curTable,
           status: hasRemaining ? curTable.status : 'vacant',
-          updatedAt: Date.now(),
+          updatedAt: now,
           items: newItems,
+          ...(hasRemaining ? { removedItems: nextRemoved } : { removedItems: undefined }),
         },
       };
     });
@@ -1247,20 +1334,24 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
     });
 
     const itemId = voidCandidate.itemId;
+    const now = Date.now();
     setTables((prev) => {
       const curTable = prev[activeTable];
       if (!curTable || !curTable.items[itemId]) return prev;
 
       const rec = curTable.items[itemId];
       const newItems = { ...curTable.items };
+      const nextRemoved = { ...(curTable.removedItems || {}) };
 
       if (rec.quantity <= 1) {
         delete newItems[itemId];
+        nextRemoved[itemId] = now;
       } else {
         newItems[itemId] = {
           ...rec,
           quantity: rec.quantity - 1,
           firedCount: Math.max(0, (rec.firedCount || 1) - 1),
+          updatedAt: now,
         };
       }
 
@@ -1271,8 +1362,9 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
         [activeTable]: {
           ...curTable,
           status: hasRemaining ? curTable.status : 'vacant',
-          updatedAt: Date.now(),
+          updatedAt: now,
           items: newItems,
+          ...(hasRemaining ? { removedItems: nextRemoved } : { removedItems: undefined }),
         },
       };
     });
@@ -1296,6 +1388,7 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
     if (!customizingItem) return;
     const itemId = customizingItem.id;
 
+    const now = Date.now();
     setTables((prev) => {
       const table = prev[activeTable];
       if (!table || !table.items[itemId]) return prev;
@@ -1304,12 +1397,13 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
         ...prev,
         [activeTable]: {
           ...table,
-          updatedAt: Date.now(),
+          updatedAt: now,
           items: {
             ...table.items,
             [itemId]: {
               ...table.items[itemId],
               notes: noteText,
+              updatedAt: now,
             },
           },
         },
@@ -1405,8 +1499,56 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
       }));
   }, [currentItemsList]);
 
+  // Allocate next global daily KOT number from Counter PC (with local daily fallback if offline)
+  const allocateNextKotNumber = useCallback(async (): Promise<number> => {
+    if (isElectron && (window as any).ElectronAPI?.getNextKotNumber) {
+      try {
+        const res = await (window as any).ElectronAPI.getNextKotNumber();
+        if (res && typeof res.kotNumber === 'number') return res.kotNumber;
+      } catch {}
+    }
+
+    if (!isElectron && counterSyncUrl.trim()) {
+      try {
+        let cleanUrl = counterSyncUrl.trim();
+        if (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://')) {
+          cleanUrl = `http://${cleanUrl}`;
+        }
+        if (!cleanUrl.match(/:\d+$/)) {
+          cleanUrl = `${cleanUrl}:5050`;
+        }
+        const currentToken = localStorage.getItem('hotel_rj_sync_token') || '';
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (currentToken.trim()) headers['X-Sync-Token'] = currentToken.trim();
+        const res = await fetch(`${cleanUrl}/api/kot/next`, {
+          method: 'POST',
+          headers,
+          signal: AbortSignal.timeout(4000),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.success && typeof data.kotNumber === 'number') {
+            return data.kotNumber;
+          }
+        }
+      } catch {}
+    }
+
+    // Offline fallback: local daily counter
+    const today = localDateString();
+    try {
+      const raw = localStorage.getItem('hotel_rj_daily_kot_v1');
+      const parsed = raw ? JSON.parse(raw) : null;
+      const nextNum = parsed && parsed.dateStr === today ? (Number(parsed.lastKotNumber) || 0) + 1 : 1;
+      localStorage.setItem('hotel_rj_daily_kot_v1', JSON.stringify({ dateStr: today, lastKotNumber: nextNum }));
+      return nextNum;
+    } catch {
+      return currentOrder.kotNumber || 1;
+    }
+  }, [isElectron, counterSyncUrl, currentOrder.kotNumber]);
+
   // Action: FIRE KOT TO KITCHEN
-  const handleFireKOT = async () => {
+  const executeFireKOT = async () => {
     Logger.info('KOT', `handleFireKOT tapped for table: ${activeTable}`);
     if (newItemsToFire.length === 0) {
       if (currentItemsList.length === 0) {
@@ -1422,25 +1564,29 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
     }
     triggerHaptic(60);
 
+    const kotNum = await allocateNextKotNumber();
+    const activeServer = serverNameRef.current;
+
     const kotData: KOTPrintData = {
       tableNumber: activeTable,
-      kotNumber: currentOrder.kotNumber,
-      serverName,
+      kotNumber: kotNum,
+      serverName: activeServer,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       items: newItemsToFire,
       orderNote: currentOrder.generalNote,
       isTakeaway: isTakeawayActive,
     };
 
-    setPrintSuccessMsg(`Sending KOT #${currentOrder.kotNumber} to printer...`);
+    setPrintSuccessMsg(`Sending KOT #${kotNum} to printer...`);
 
     try {
       const res = await BluetoothPrinter.printKOT(kotData);
-      setPrintSuccessMsg(`✅ KOT #${currentOrder.kotNumber} sent to Kitchen (${res.method})!`);
+      setPrintSuccessMsg(`✅ KOT #${kotNum} sent to Kitchen (${res.method})!`);
       setTimeout(() => setPrintSuccessMsg(null), 4000);
-      Logger.success('KOT', `KOT #${currentOrder.kotNumber} fired successfully via ${res.method}`);
+      Logger.success('KOT', `KOT #${kotNum} fired successfully via ${res.method}`);
 
       // Lock newly fired items so they aren't printed twice next round
+      const now = Date.now();
       setTables((prev) => {
         const table = prev[activeTable];
         if (!table) return prev;
@@ -1450,6 +1596,7 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
           updatedItems[id] = {
             ...rec,
             firedCount: rec.quantity,
+            updatedAt: rec.updatedAt || now,
           };
         }
 
@@ -1457,10 +1604,11 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
           ...prev,
           [activeTable]: {
             ...table,
+            serverName: activeServer,
             status: 'kot_sent',
-            kotNumber: table.kotNumber + 1,
+            kotNumber: kotNum,
             items: updatedItems,
-            updatedAt: Date.now(),
+            updatedAt: now,
           },
         };
       });
@@ -1469,6 +1617,16 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
       setPrintSuccessMsg(`❌ Print failed: ${err?.message || 'Check Logs'}`);
       setTimeout(() => setPrintSuccessMsg(null), 4000);
     }
+  };
+
+  const handleFireKOT = async () => {
+    if (newItemsToFire.length > 0 && serverNameRef.current === 'Server 1') {
+      pendingKotAfterNameRef.current = true;
+      setPromptServerInput('');
+      setIsServerPromptOpen(true);
+      return;
+    }
+    await executeFireKOT();
   };
 
   // Action: PRINT FINAL BILL
@@ -1557,8 +1715,9 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
         serverName,
         openedAt: '',
         status: 'vacant',
-        kotNumber: (prev[activeTable]?.kotNumber || 1) + 1,
+        kotNumber: prev[activeTable]?.kotNumber || 1,
         items: {},
+        removedItems: undefined,
         generalNote: '',
         discountPercent: undefined,
         updatedAt: Date.now(),
@@ -1592,8 +1751,9 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
             serverName,
             openedAt: '',
             status: 'vacant',
-            kotNumber: (prev[activeTable]?.kotNumber || 1) + 1,
+            kotNumber: prev[activeTable]?.kotNumber || 1,
             items: {},
+            removedItems: undefined,
             generalNote: '',
             discountPercent: undefined,
             updatedAt: Date.now(),
@@ -1703,8 +1863,9 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
           serverName,
           openedAt: '',
           status: 'vacant',
-          kotNumber: (prev[activeTable]?.kotNumber || 1) + 1,
+          kotNumber: prev[activeTable]?.kotNumber || 1,
           items: {},
+          removedItems: undefined,
           generalNote: '',
           discountPercent: undefined,
           updatedAt: Date.now(),
@@ -2945,6 +3106,81 @@ export const WaiterPOS: React.FC<WaiterPOSProps> = ({ onSwitchToGuestMenu }) => 
         isOpen={isChangePinOpen}
         onClose={() => setIsChangePinOpen(false)}
       />
+
+      {/* Server Name Selection Prompt (when still default 'Server 1') */}
+      {isServerPromptOpen && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="w-full max-w-sm bg-zinc-900 border border-amber-400/40 rounded-3xl p-5 shadow-2xl space-y-4 text-white">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <User className="w-5 h-5 text-amber-400" />
+                <h3 className="text-sm font-bold text-white">Select Your Server Name</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  pendingKotAfterNameRef.current = false;
+                  setIsServerPromptOpen(false);
+                }}
+                className="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-zinc-300">
+              Your device is currently set to <span className="text-amber-300 font-semibold">Server 1</span>. Pick your name before firing the KOT so kitchen &amp; bills show the right waiter.
+            </p>
+            {posStaffList.length > 0 && (
+              <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+                {posStaffList.map((staff) => (
+                  <button
+                    key={staff.id}
+                    type="button"
+                    onClick={async () => {
+                      commitServerName(staff.name);
+                      if (pendingKotAfterNameRef.current) {
+                        pendingKotAfterNameRef.current = false;
+                        await executeFireKOT();
+                      }
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-xl bg-zinc-800/80 hover:bg-amber-400 hover:text-black text-xs font-semibold flex items-center justify-between transition-colors"
+                  >
+                    <span>{staff.name}</span>
+                    <span className="text-[10px] opacity-75">{staff.role}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const name = promptServerInput.trim();
+                if (!name) return;
+                commitServerName(name);
+                if (pendingKotAfterNameRef.current) {
+                  pendingKotAfterNameRef.current = false;
+                  await executeFireKOT();
+                }
+              }}
+              className="flex items-center gap-2 pt-1"
+            >
+              <input
+                type="text"
+                value={promptServerInput}
+                onChange={(e) => setPromptServerInput(e.target.value)}
+                placeholder="Or type your name..."
+                className="flex-1 bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-bold text-xs shrink-0"
+              >
+                Save &amp; Fire
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

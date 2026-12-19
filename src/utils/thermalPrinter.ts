@@ -378,6 +378,66 @@ export const BluetoothPrinter = {
   },
 
   /**
+   * Print or Save-as-PDF an A4 Tax Invoice
+   */
+  async printA4Html(html: string, title = 'HotelRJ_Tax_Invoice'): Promise<{ success: boolean; method: string; error?: string }> {
+    const electronAPI = (window as any).ElectronAPI;
+    if (electronAPI?.isElectron && electronAPI.printA4) {
+      try {
+        const res = await electronAPI.printA4(html, title);
+        return { success: Boolean(res?.success), method: res?.method || 'A4 Print / PDF', error: res?.error };
+      } catch (err: any) {
+        Logger.warn('Printer', `A4 print error: ${err?.message}`);
+      }
+    }
+
+    const androidPrinter = (window as any).AndroidPrinter;
+    if (androidPrinter?.printHtml) {
+      try {
+        androidPrinter.printHtml(html, title);
+        return { success: true, method: 'Android Print / PDF' };
+      } catch (err: any) {
+        Logger.warn('Printer', `Android A4 PrintManager failed: ${err?.message}`);
+      }
+    }
+
+    let printArea = document.getElementById('thermal-print-area');
+    if (!printArea) {
+      printArea = document.createElement('div');
+      printArea.id = 'thermal-print-area';
+      document.body.appendChild(printArea);
+    }
+    let style = document.getElementById('thermal-print-stylesheet') as HTMLStyleElement | null;
+    if (!style) {
+      style = document.createElement('style');
+      style.id = 'thermal-print-stylesheet';
+      document.head.appendChild(style);
+    }
+    style.innerHTML = `
+      #thermal-print-area { display: none; }
+      @media print {
+        body > *:not(#thermal-print-area) { display: none !important; }
+        #thermal-print-area {
+          display: block !important;
+          width: 100% !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          background: #fff !important;
+          color: #0f172a !important;
+          -webkit-print-color-adjust: exact !important;
+          print-color-adjust: exact !important;
+        }
+        @page { size: A4; margin: 12mm; }
+      }
+    `;
+    printArea.innerHTML = html;
+    setTimeout(() => {
+      window.print();
+    }, 100);
+    return { success: true, method: 'Browser A4 Print / PDF' };
+  },
+
+  /**
    * Helper to send raw ESC/POS bytes over Bluetooth characteristic in chunks
    */
   async sendBytes(bytes: Uint8Array): Promise<boolean> {

@@ -127,6 +127,8 @@ export function combineAdvanceAndCheckoutPayment(
   };
 }
 
+export const HOTEL_GSTIN = '20BGPPJ2962J1ZA';
+
 /** Formats a 58mm thermal checkout receipt for a room stay. */
 export function generateRoomBillThermalHtml(
   stay: RoomStayRecord,
@@ -149,12 +151,15 @@ export function generateRoomBillThermalHtml(
   return `
     <div style="text-align:center; border-bottom:1.5px dashed #000; padding-bottom:6px; margin-bottom:6px; font-weight:700; color:#000;">
       <div style="font-weight:900; font-size:15px;">${escapeHtml(hotelName)}</div>
-      <div style="font-size:12px; font-weight:900;">ROOM STAY INVOICE</div>
+      <div style="font-size:10px; font-weight:700;">Suriya Road, Bagodar, Giridih</div>
+      <div style="font-size:10.5px; font-weight:900;">GSTIN: ${HOTEL_GSTIN}</div>
+      <div style="font-size:12px; font-weight:900; margin-top:2px;">${totals.taxAmount > 0 ? 'TAX INVOICE (ROOM STAY)' : 'ROOM STAY INVOICE'}</div>
       <div style="font-size:11px; font-weight:700;">Bill #${escapeHtml(String(billNumber))} • ${escapeHtml(stay.roomName || stay.roomId)}</div>
     </div>
     <div style="font-size:11.5px; font-weight:700; margin-bottom:6px; color:#000;">
       <div><strong>Guest:</strong> ${escapeHtml(stay.guestName)}</div>
       ${stay.guestPhone ? `<div><strong>Phone:</strong> ${escapeHtml(stay.guestPhone)}</div>` : ''}
+      ${stay.customerGstin ? `<div><strong>Customer GSTIN:</strong> ${escapeHtml(stay.customerGstin)}</div>` : ''}
       <div><strong>Check-In:</strong> ${escapeHtml(stay.checkInDate)}</div>
       ${stay.checkOutDate ? `<div><strong>Check-Out:</strong> ${escapeHtml(stay.checkOutDate)}</div>` : ''}
     </div>
@@ -200,11 +205,12 @@ export function generateRoomBillWhatsAppText(
     .join('\n');
 
   return `🏨 *${hotelName.toUpperCase()} — ROOM CHECKOUT BILL*
+GSTIN: ${HOTEL_GSTIN}
 ━━━━━━━━━━━━━━━━━━━━━━
 🧾 *Bill #:* ${billNumber}
 🛏️ *Room:* ${stay.roomName || stay.roomId}
 👤 *Guest:* ${stay.guestName}
-📅 *Check-In:* ${stay.checkInDate}${stay.checkOutDate ? ` → *Check-Out:* ${stay.checkOutDate}` : ''}
+${stay.customerGstin ? `🏢 *Customer GSTIN:* ${stay.customerGstin}\n` : ''}📅 *Check-In:* ${stay.checkInDate}${stay.checkOutDate ? ` → *Check-Out:* ${stay.checkOutDate}` : ''}
 
 💰 *Charges:*
 • ${stayLabel}: ₹${totals.roomCharge.toLocaleString('en-IN')}
@@ -213,4 +219,151 @@ ${extrasLines ? `${extrasLines}\n` : ''}${totals.discount > 0 ? `• Discount: -
 ${totals.advancePaid > 0 ? `• Advance Paid (${stay.advancePaymentMode}): ₹${totals.advancePaid.toLocaleString('en-IN')}\n• Balance Settled: ₹${totals.balanceDue.toLocaleString('en-IN')}\n` : ''}✅ *Payment Mode:* ${(stay.paymentMethod || 'cash').toUpperCase()}
 ━━━━━━━━━━━━━━━━━━━━━━
 Thank you for staying at ${hotelName}!`;
+}
+
+/** Formats a proper A4 Tax Invoice HTML document for Room Stay checkout & tax claims. */
+export function generateRoomBillA4Html(
+  stay: RoomStayRecord,
+  billNumber: string | number,
+  hotelName = 'HOTEL RJ'
+): string {
+  const totals = calculateRoomStayTotals(stay);
+  const isTaxInvoice = totals.taxAmount > 0 || Boolean(stay.customerGstin);
+  const taxableValue = Math.max(0, totals.subtotal - totals.discount);
+  const halfRate = totals.gstPercent > 0 ? totals.gstPercent / 2 : 0;
+  const cgstAmt = totals.taxAmount > 0 ? Math.round((totals.taxAmount / 2) * 100) / 100 : 0;
+  const sgstAmt = totals.taxAmount > 0 ? Math.round((totals.taxAmount - cgstAmt) * 100) / 100 : 0;
+
+  const stayQty = stay.stayType === 'short_stay' ? 1 : stay.nights;
+  const stayRate = stay.stayType === 'short_stay' ? stay.customStayPrice : stay.nightlyRate;
+  const stayLabel =
+    stay.stayType === 'short_stay'
+      ? `${stay.roomName || stay.roomId} — Short Stay / Day Use`
+      : `${stay.roomName || stay.roomId} — Room Accommodation (${stay.nights} Night${stay.nights === 1 ? '' : 's'})`;
+
+  const extraRows = (stay.extraCharges || [])
+    .map(
+      (ex, idx) => `
+      <tr>
+        <td style="padding:8px 10px; border-bottom:1px solid #e2e8f0; text-align:center;">${idx + 2}</td>
+        <td style="padding:8px 10px; border-bottom:1px solid #e2e8f0;">${escapeHtml(ex.label)}</td>
+        <td style="padding:8px 10px; border-bottom:1px solid #e2e8f0; text-align:center;">996311</td>
+        <td style="padding:8px 10px; border-bottom:1px solid #e2e8f0; text-align:center;">1</td>
+        <td style="padding:8px 10px; border-bottom:1px solid #e2e8f0; text-align:right;">₹${Math.round(ex.amount).toLocaleString('en-IN')}</td>
+        <td style="padding:8px 10px; border-bottom:1px solid #e2e8f0; text-align:right; font-weight:600;">₹${Math.round(ex.amount).toLocaleString('en-IN')}</td>
+      </tr>`
+    )
+    .join('');
+
+  return `
+    <div style="font-family:'Segoe UI',Arial,sans-serif; color:#0f172a; max-width:780px; margin:0 auto; padding:24px; border:1px solid #cbd5e1; background:#fff;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid #0f172a; padding-bottom:14px; margin-bottom:16px;">
+        <div>
+          <h1 style="margin:0; font-size:24px; font-weight:800; letter-spacing:0.5px;">${escapeHtml(hotelName)}</h1>
+          <div style="font-size:12px; color:#475569; margin-top:3px;">Where Comfort Meets Great Taste</div>
+          <div style="font-size:12px; color:#334155; margin-top:2px;">Suriya Road, Bagodar, Giridih, Jharkhand — 825322</div>
+          <div style="font-size:12px; color:#334155;">Phone: 7004865824 / 7004153034 • Email: hotelrj.info@gmail.com</div>
+          <div style="font-size:13px; font-weight:700; color:#0f172a; margin-top:4px;">GSTIN: ${HOTEL_GSTIN}</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="display:inline-block; padding:4px 12px; background:#0f172a; color:#fff; font-weight:800; font-size:13px; letter-spacing:1px; border-radius:4px;">
+            ${isTaxInvoice ? 'TAX INVOICE' : 'GUEST INVOICE'}
+          </div>
+          <div style="font-size:12px; margin-top:8px;"><strong>Invoice No:</strong> #${escapeHtml(String(billNumber))}</div>
+          <div style="font-size:12px; margin-top:2px;"><strong>Invoice Date:</strong> ${escapeHtml(stay.checkOutDate || stay.checkInDate)}</div>
+          <div style="font-size:12px; margin-top:2px;"><strong>Room:</strong> ${escapeHtml(stay.roomName || stay.roomId)}</div>
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; gap:16px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px 14px; margin-bottom:18px; font-size:12.5px;">
+        <div>
+          <div style="font-size:10.5px; text-transform:uppercase; letter-spacing:0.6px; color:#64748b; font-weight:700; margin-bottom:4px;">Billed To / Guest Details</div>
+          <div style="font-weight:700; font-size:14px;">${escapeHtml(stay.guestName)}</div>
+          ${stay.guestPhone ? `<div style="color:#334155; margin-top:2px;">Phone: ${escapeHtml(stay.guestPhone)}</div>` : ''}
+          ${stay.customerGstin ? `<div style="color:#0f172a; font-weight:700; margin-top:4px;">Customer GSTIN: ${escapeHtml(stay.customerGstin)}</div>` : ''}
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:10.5px; text-transform:uppercase; letter-spacing:0.6px; color:#64748b; font-weight:700; margin-bottom:4px;">Stay Details</div>
+          <div><strong>Check-In:</strong> ${escapeHtml(stay.checkInDate)}</div>
+          <div><strong>Check-Out:</strong> ${escapeHtml(stay.checkOutDate || '—')}</div>
+          <div><strong>Payment Mode:</strong> ${escapeHtml((stay.paymentMethod || 'cash').toUpperCase())}</div>
+        </div>
+      </div>
+
+      <table style="width:100%; border-collapse:collapse; font-size:12.5px; margin-bottom:18px;">
+        <thead>
+          <tr style="background:#f1f5f9; border-top:1.5px solid #0f172a; border-bottom:1.5px solid #0f172a;">
+            <th style="padding:8px 10px; text-align:center; width:40px;">#</th>
+            <th style="padding:8px 10px; text-align:left;">Description</th>
+            <th style="padding:8px 10px; text-align:center; width:80px;">SAC</th>
+            <th style="padding:8px 10px; text-align:center; width:60px;">Qty</th>
+            <th style="padding:8px 10px; text-align:right; width:100px;">Rate</th>
+            <th style="padding:8px 10px; text-align:right; width:110px;">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style="padding:8px 10px; border-bottom:1px solid #e2e8f0; text-align:center;">1</td>
+            <td style="padding:8px 10px; border-bottom:1px solid #e2e8f0;">${escapeHtml(stayLabel)}</td>
+            <td style="padding:8px 10px; border-bottom:1px solid #e2e8f0; text-align:center;">996311</td>
+            <td style="padding:8px 10px; border-bottom:1px solid #e2e8f0; text-align:center;">${stayQty}</td>
+            <td style="padding:8px 10px; border-bottom:1px solid #e2e8f0; text-align:right;">₹${Math.round(stayRate).toLocaleString('en-IN')}</td>
+            <td style="padding:8px 10px; border-bottom:1px solid #e2e8f0; text-align:right; font-weight:600;">₹${totals.roomCharge.toLocaleString('en-IN')}</td>
+          </tr>
+          ${extraRows}
+        </tbody>
+      </table>
+
+      <div style="display:flex; justify-content:flex-end;">
+        <table style="width:300px; border-collapse:collapse; font-size:12.5px;">
+          <tr>
+            <td style="padding:5px 8px; color:#475569;">Subtotal</td>
+            <td style="padding:5px 8px; text-align:right; font-weight:600;">₹${totals.subtotal.toLocaleString('en-IN')}</td>
+          </tr>
+          ${totals.discount > 0 ? `
+          <tr>
+            <td style="padding:5px 8px; color:#059669;">Discount</td>
+            <td style="padding:5px 8px; text-align:right; color:#059669; font-weight:600;">-₹${totals.discount.toLocaleString('en-IN')}</td>
+          </tr>` : ''}
+          ${totals.taxAmount > 0 ? `
+          <tr>
+            <td style="padding:5px 8px; color:#475569;">Taxable Value</td>
+            <td style="padding:5px 8px; text-align:right; font-weight:600;">₹${taxableValue.toLocaleString('en-IN')}</td>
+          </tr>
+          <tr>
+            <td style="padding:5px 8px; color:#475569;">CGST (${halfRate}%)</td>
+            <td style="padding:5px 8px; text-align:right;">₹${cgstAmt.toFixed(2)}</td>
+          </tr>
+          <tr>
+            <td style="padding:5px 8px; color:#475569;">SGST (${halfRate}%)</td>
+            <td style="padding:5px 8px; text-align:right;">₹${sgstAmt.toFixed(2)}</td>
+          </tr>` : ''}
+          <tr style="border-top:2px solid #0f172a; border-bottom:2px solid #0f172a; background:#f8fafc;">
+            <td style="padding:8px; font-weight:800; font-size:14px;">Grand Total</td>
+            <td style="padding:8px; text-align:right; font-weight:800; font-size:15px;">₹${totals.totalAmount.toLocaleString('en-IN')}</td>
+          </tr>
+          ${totals.advancePaid > 0 ? `
+          <tr>
+            <td style="padding:5px 8px; color:#475569;">Advance Paid (${escapeHtml(stay.advancePaymentMode)})</td>
+            <td style="padding:5px 8px; text-align:right;">-₹${totals.advancePaid.toLocaleString('en-IN')}</td>
+          </tr>
+          <tr>
+            <td style="padding:5px 8px; font-weight:700;">Balance Paid</td>
+            <td style="padding:5px 8px; text-align:right; font-weight:700;">₹${totals.balanceDue.toLocaleString('en-IN')}</td>
+          </tr>` : ''}
+        </table>
+      </div>
+
+      <div style="margin-top:36px; padding-top:14px; border-top:1px dashed #cbd5e1; display:flex; justify-content:space-between; align-items:flex-end; font-size:11.5px; color:#475569;">
+        <div>
+          <div>Thank you for staying with ${escapeHtml(hotelName)}!</div>
+          <div style="margin-top:2px;">Subject to Giridih Jurisdiction. Computer generated invoice.</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-weight:700; color:#0f172a;">For ${escapeHtml(hotelName)}</div>
+          <div style="margin-top:24px; border-top:1px solid #94a3b8; padding-top:3px;">Authorized Signatory</div>
+        </div>
+      </div>
+    </div>
+  `;
 }

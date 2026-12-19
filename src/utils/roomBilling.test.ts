@@ -3,8 +3,10 @@ import {
   calculateRoomStayTotals,
   calculateStayNights,
   combineAdvanceAndCheckoutPayment,
+  generateRoomBillA4Html,
   generateRoomBillThermalHtml,
   generateRoomBillWhatsAppText,
+  HOTEL_GSTIN,
 } from './roomBilling';
 import { RoomStayRecord } from '../types/roomStay';
 
@@ -97,8 +99,27 @@ describe('roomBilling', () => {
     const wa = generateRoomBillWhatsAppText(checkedOut, 1042, 'Hotel RJ');
 
     expect(html).toContain('ROOM STAY INVOICE');
+    expect(html).toContain(`GSTIN: ${HOTEL_GSTIN}`);
     expect(html).toContain('Amit &lt;VIP&gt;');
     expect(wa).toContain('Short Stay / Day Use');
+    expect(wa).toContain(`GSTIN: ${HOTEL_GSTIN}`);
     expect(wa).toContain('Bill #:* 1042');
+  });
+
+  it('formats A4 tax invoice with CGST/SGST split and customer GSTIN', () => {
+    const b2bStay: RoomStayRecord = {
+      ...sampleStay,
+      gstPercent: 12,
+      customerGstin: '20ABCDE1234F1Z5',
+      paymentMethod: 'upi',
+      checkOutDate: '2026-11-27',
+    };
+    const a4 = generateRoomBillA4Html(b2bStay, 2045, 'HOTEL RJ');
+    expect(a4).toContain('TAX INVOICE');
+    expect(a4).toContain(`GSTIN: ${HOTEL_GSTIN}`);
+    expect(a4).toContain('Customer GSTIN: 20ABCDE1234F1Z5');
+    expect(a4).toContain('CGST (6%)');
+    expect(a4).toContain('SGST (6%)');
+    expect(a4).toContain('996311');
   });
 });

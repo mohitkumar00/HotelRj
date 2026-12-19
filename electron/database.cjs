@@ -37,6 +37,9 @@ class HotelDatabase {
       tablesConfig: JSON.parse(JSON.stringify(DEFAULT_TABLES_CONFIG)),
       pendingDeletions: [],
       managerPin: null,
+      dailyKot: { dateStr: '', lastKotNumber: 0 },
+      waiterIdentities: {},
+      activeTables: {},
     };
     this.ensureDirectory();
     this.load();
@@ -80,6 +83,15 @@ class HotelDatabase {
               : JSON.parse(JSON.stringify(DEFAULT_TABLES_CONFIG)),
             pendingDeletions: Array.isArray(parsed.pendingDeletions) ? parsed.pendingDeletions : [],
             managerPin: parsed.managerPin || null,
+            dailyKot: parsed.dailyKot && typeof parsed.dailyKot === 'object'
+              ? { dateStr: String(parsed.dailyKot.dateStr || ''), lastKotNumber: Number(parsed.dailyKot.lastKotNumber) || 0 }
+              : { dateStr: '', lastKotNumber: 0 },
+            waiterIdentities: parsed.waiterIdentities && typeof parsed.waiterIdentities === 'object'
+              ? parsed.waiterIdentities
+              : {},
+            activeTables: parsed.activeTables && typeof parsed.activeTables === 'object'
+              ? parsed.activeTables
+              : {},
           };
 
           // Backfill department for legacy records
@@ -1828,6 +1840,10 @@ class HotelDatabase {
       billRecord.dateStr = checkOutDate;
     }
 
+    const customerGstin = payload.customerGstin !== undefined
+      ? (String(payload.customerGstin || '').trim().toUpperCase() || undefined)
+      : existing.customerGstin;
+
     const updatedStay = {
       ...existing,
       stayType,
@@ -1839,6 +1855,7 @@ class HotelDatabase {
       gstPercent,
       taxAmount,
       totalAmount,
+      customerGstin,
       status: 'checked_out',
       checkOutAt: nowIso,
       checkOutDate,
@@ -1967,7 +1984,56 @@ class HotelDatabase {
 
   setManagerPin(record) {
     this.data.managerPin = record;
-    this.save();
+    this.persist();
+    return true;
+  }
+
+  getLocalDateStr() {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  /** Allocates and persists the next global daily KOT number (resets to 1 each calendar day). */
+  getNextKotNumber() {
+    const today = this.getLocalDateStr();
+    const cur = this.data.dailyKot || { dateStr: '', lastKotNumber: 0 };
+    const nextNum = cur.dateStr === today ? (Number(cur.lastKotNumber) || 0) + 1 : 1;
+    this.data.dailyKot = { dateStr: today, lastKotNumber: nextNum };
+    this.persist();
+    return { kotNumber: nextNum, dateStr: today };
+  }
+
+  getWaiterIdentity(clientId) {
+    const key = String(clientId || '').trim();
+    if (!key) return null;
+    const map = this.data.waiterIdentities || {};
+    return map[key] || null;
+  }
+
+  setWaiterIdentity(clientId, serverName) {
+    const key = String(clientId || '').trim();
+    const name = String(serverName || '').trim();
+    if (!key || !name || name === 'Server 1' || name === 'Waiter') return false;
+    if (!this.data.waiterIdentities || typeof this.data.waiterIdentities !== 'object') {
+      this.data.waiterIdentities = {};
+    }
+    if (this.data.waiterIdentities[key] === name) return true;
+    this.data.waiterIdentities[key] = name;
+    this.persist();
+    return true;
+  }
+
+  getActiveTables() {
+    return this.data.activeTables && typeof this.data.activeTables === 'object'
+      ? this.data.activeTables
+      : {};
+  }
+
+  saveActiveTables(tables) {
+    if (!tables || typeof tables !== 'object') return false;
+    this.data.activeTables = tables;
+    this.persist();
     return true;
   }
 }

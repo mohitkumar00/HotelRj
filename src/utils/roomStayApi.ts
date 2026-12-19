@@ -2,7 +2,7 @@
  * Hotel RJ — Room Stays & Checkout Billing API
  * Layered persistence: Electron IPC -> Counter LAN HTTP (:5050) -> Supabase REST -> localStorage
  */
-import { SUPABASE_URL } from '../config';
+import { LOCAL_ONLY, SUPABASE_URL } from '../config';
 import { RoomExtraCharge, RoomStayRecord } from '../types/roomStay';
 import { getSupabaseHeaders } from './deviceAuth';
 import { getApiBaseUrl } from './syncBase';
@@ -32,6 +32,7 @@ export interface CheckoutStayPayload {
   checkOutDate: string;
   paymentMethod: 'cash' | 'upi' | 'card' | 'split';
   paymentDetails: { cashAmount: number; upiAmount: number; cardAmount: number };
+  customerGstin?: string;
   settledBy?: string;
   notes?: string;
 }
@@ -55,6 +56,7 @@ async function fetchHttp(endpoint: string, init?: RequestInit): Promise<Response
 }
 
 async function supabaseRequest<T = unknown>(path: string, init?: RequestInit): Promise<{ ok: boolean; data: T | null }> {
+  if (LOCAL_ONLY || !SUPABASE_URL) return { ok: false, data: null };
   try {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
       ...init,
@@ -461,6 +463,7 @@ export async function checkoutRoomStayApi(
     billId,
     billNumber,
     paymentMethod: payload.paymentMethod,
+    customerGstin: payload.customerGstin?.trim() ? payload.customerGstin.trim().toUpperCase() : stay.customerGstin,
     settledBy: payload.settledBy || 'Manager',
     notes: payload.notes ?? stay.notes,
     updatedAt: nowIso,

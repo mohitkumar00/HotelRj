@@ -17,6 +17,7 @@ export interface RoomStayRecord {
   stayType: RoomStayType;
   guestName: string;
   guestPhone?: string;
+  customerGstin?: string;
   numGuests: number;
   idProofNote?: string;
   checkInAt: string;

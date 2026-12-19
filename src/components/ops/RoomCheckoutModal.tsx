@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
+  FileText,
   Moon,
   Plus,
   Printer,
@@ -20,6 +21,7 @@ import {
   calculateRoomStayTotals,
   calculateStayNights,
   combineAdvanceAndCheckoutPayment,
+  generateRoomBillA4Html,
   generateRoomBillThermalHtml,
   generateRoomBillWhatsAppText,
 } from '../../utils/roomBilling';
@@ -70,6 +72,7 @@ export const RoomCheckoutModal: React.FC<RoomCheckoutModalProps> = ({
   const [discount, setDiscount] = useState<number>(stay.discount || 0);
   const [applyGst, setApplyGst] = useState<boolean>((stay.gstPercent || 0) > 0);
   const [gstPercent, setGstPercent] = useState<number>(stay.gstPercent || 12);
+  const [customerGstin, setCustomerGstin] = useState<string>(stay.customerGstin || '');
   const [notes, setNotes] = useState<string>(stay.notes || '');
 
   const [checkoutMethod, setCheckoutMethod] = useState<'cash' | 'upi' | 'card' | 'split'>('cash');
@@ -116,6 +119,7 @@ export const RoomCheckoutModal: React.FC<RoomCheckoutModalProps> = ({
       extraCharges,
       discount,
       gstPercent: applyGst ? gstPercent : 0,
+      customerGstin: customerGstin.trim().toUpperCase() || undefined,
       notes,
     });
     setSubmitting(false);
@@ -153,6 +157,7 @@ export const RoomCheckoutModal: React.FC<RoomCheckoutModalProps> = ({
       checkOutDate,
       paymentMethod: combined.paymentMethod,
       paymentDetails: combined.paymentDetails,
+      customerGstin: customerGstin.trim().toUpperCase() || undefined,
       settledBy: 'Manager',
       notes,
     });
@@ -170,6 +175,10 @@ export const RoomCheckoutModal: React.FC<RoomCheckoutModalProps> = ({
     const handlePrint = async () => {
       const html = generateRoomBillThermalHtml(settledResult.stay, settledResult.billNumber, HOTEL_INFO.name);
       await BluetoothPrinter.printRawHtmlReceipt(html, `RoomBill_${settledResult.stay.roomId}`);
+    };
+    const handlePrintA4 = async () => {
+      const html = generateRoomBillA4Html(settledResult.stay, settledResult.billNumber, HOTEL_INFO.name);
+      await BluetoothPrinter.printA4Html(html, `RoomInvoice_${settledResult.billNumber}`);
     };
     const handleWhatsApp = () => {
       const text = encodeURIComponent(
@@ -197,20 +206,27 @@ export const RoomCheckoutModal: React.FC<RoomCheckoutModalProps> = ({
           <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-sm font-bold text-amber-300">
             Total Billed: ₹{settledResult.stay.totalAmount.toLocaleString('en-IN')}
           </div>
-          <div className="grid grid-cols-2 gap-2 text-xs">
+          <div className="grid grid-cols-3 gap-2 text-xs">
             <button
               type="button"
               onClick={handlePrint}
-              className="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold flex items-center justify-center gap-1.5"
+              className="py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold flex items-center justify-center gap-1"
             >
-              <Printer className="w-4 h-4" /> Print 58mm Bill
+              <Printer className="w-3.5 h-3.5" /> 58mm Bill
+            </button>
+            <button
+              type="button"
+              onClick={handlePrintA4}
+              className="py-2.5 px-2 rounded-xl bg-sky-600 hover:bg-sky-500 font-bold flex items-center justify-center gap-1"
+            >
+              <FileText className="w-3.5 h-3.5" /> A4 / PDF
             </button>
             <button
               type="button"
               onClick={handleWhatsApp}
-              className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-bold flex items-center justify-center gap-1.5"
+              className="py-2.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-bold flex items-center justify-center gap-1"
             >
-              <Share2 className="w-4 h-4" /> WhatsApp Bill
+              <Share2 className="w-3.5 h-3.5" /> WhatsApp
             </button>
           </div>
           <button
@@ -442,6 +458,24 @@ export const RoomCheckoutModal: React.FC<RoomCheckoutModalProps> = ({
               </select>
             )}
           </div>
+        </div>
+
+        <div>
+          <label className="block text-slate-400 mb-1">Customer GSTIN (Optional — for B2B tax claims)</label>
+          <input
+            type="text"
+            maxLength={15}
+            value={customerGstin}
+            onChange={(e) => {
+              const val = e.target.value.toUpperCase();
+              setCustomerGstin(val);
+              if (val.trim().length > 0 && !applyGst) {
+                setApplyGst(true);
+              }
+            }}
+            placeholder="e.g. 20ABCDE1234F1Z5"
+            className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono uppercase"
+          />
         </div>
 
         {/* Bill Summary */}
