@@ -6,8 +6,15 @@
 const FALLBACK_SUPABASE_URL = 'https://kupbuusakxvsfprwdpbr.supabase.co';
 const FALLBACK_SUPABASE_ANON_KEY = 'sb_publishable_lZf74V3b-jAG3sIYxSDeVA_cFIdt74o';
 
-export const SUPABASE_URL: string = (import.meta.env.VITE_SUPABASE_URL || FALLBACK_SUPABASE_URL).replace(/\/+$/, '');
-export const SUPABASE_ANON_KEY: string = import.meta.env.VITE_SUPABASE_ANON_KEY || FALLBACK_SUPABASE_ANON_KEY;
+export const LOCAL_ONLY: boolean =
+  import.meta.env.VITE_LOCAL_ONLY === 'true' || import.meta.env.VITE_LOCAL_ONLY === '1';
+
+export const SUPABASE_URL: string = LOCAL_ONLY
+  ? ''
+  : (import.meta.env.VITE_SUPABASE_URL || FALLBACK_SUPABASE_URL).replace(/\/+$/, '');
+export const SUPABASE_ANON_KEY: string = LOCAL_ONLY
+  ? ''
+  : import.meta.env.VITE_SUPABASE_ANON_KEY || FALLBACK_SUPABASE_ANON_KEY;
 
 /** Default port of the Counter PC Wi-Fi sync server. */
 export const SYNC_SERVER_PORT = 5050;
