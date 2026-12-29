@@ -44,8 +44,24 @@ function decode(buf) {
 const DEFAULT_SUPABASE_URL = 'https://kupbuusakxvsfprwdpbr.supabase.co';
 const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_lZf74V3b-jAG3sIYxSDeVA_cFIdt74o';
 
+function isLocalOnlyMode() {
+  const envVal = process.env.HOTEL_RJ_LOCAL_ONLY ?? process.env.VITE_LOCAL_ONLY;
+  if (envVal !== undefined) {
+    return envVal === '1' || envVal.toLowerCase() === 'true';
+  }
+  try {
+    const envPath = path.join(__dirname, '..', '.env');
+    if (fs.existsSync(envPath)) {
+      const content = fs.readFileSync(envPath, 'utf8');
+      return /^\s*(?:VITE_LOCAL_ONLY|HOTEL_RJ_LOCAL_ONLY)\s*=\s*(?:true|1)\s*(?:#.*)?$/im.test(content);
+    }
+  } catch { /* ignore */ }
+  return false;
+}
+
 class SupabaseCloudSync {
   constructor() {
+    this.localOnly = isLocalOnlyMode();
     this.config = {
       supabaseUrl: DEFAULT_SUPABASE_URL,
       supabaseAnonKey: DEFAULT_SUPABASE_ANON_KEY,
@@ -61,7 +77,11 @@ class SupabaseCloudSync {
     this.onDataUpdatedCallback = null;
     this.loadSession();
     this.loadConfig();
-    this.startBackgroundTimer();
+    if (this.localOnly) {
+      logger.warn('CloudSync', 'Local-only mode enabled — Supabase cloud sync is disabled');
+    } else {
+      this.startBackgroundTimer();
+    }
   }
 
   // -------------------------------------------------------------
@@ -101,6 +121,7 @@ class SupabaseCloudSync {
   }
 
   async getAccessToken() {
+    if (this.localOnly) return null;
     const s = this.session;
     if (!s) return null;
     if (s.expiresAt - 60 > Math.floor(Date.now() / 1000)) return s.accessToken;
@@ -206,6 +227,22 @@ class SupabaseCloudSync {
   }
 
   getPublicConfig() {
+    if (this.localOnly) {
+      return {
+        isConfigured: false,
+        localOnly: true,
+        supabaseUrl: '',
+        hasAnonKey: false,
+        isPaired: false,
+        anonKeyMasked: '',
+        lastSyncTime: null,
+        lastSyncStatus: 'idle',
+        lastSyncError: null,
+        autoSyncEnabled: false,
+        connected: false,
+        pendingBills: 0,
+      };
+    }
     return {
       isConfigured: this.isConfigured(),
       supabaseUrl: this.config.supabaseUrl,
@@ -222,10 +259,12 @@ class SupabaseCloudSync {
   }
 
   isConfigured() {
+    if (this.localOnly) return false;
     return !!(this.config.supabaseUrl && this.config.supabaseAnonKey);
   }
 
   startBackgroundTimer() {
+    if (this.localOnly) return;
     if (this.timer) clearInterval(this.timer);
     // Attempt sync every 60 seconds
     this.timer = setInterval(() => {
@@ -239,6 +278,9 @@ class SupabaseCloudSync {
   // Test Connection
   // -------------------------------------------------------------
   async testConnection(testUrl = this.config.supabaseUrl, testKey = this.config.supabaseAnonKey) {
+    if (this.localOnly) {
+      return { success: false, error: 'Local-only mode is enabled (Supabase is disabled).' };
+    }
     const url = String(testUrl || '').trim().replace(/\/+$/, '');
     const key = String(testKey || '').trim();
 
@@ -742,6 +784,7 @@ class SupabaseCloudSync {
   // Push Local Records to Supabase Cloud
   // -------------------------------------------------------------
   async pushToCloud() {
+    if (!this.isConfigured()) return { success: false, syncedBills: 0, reason: 'not_configured' };
     const url = this.config.supabaseUrl;
     const headers = {
       ...(await this.authHeaders()),
@@ -1009,102 +1052,117 @@ class SupabaseCloudSync {
       }
     }
 
+    const pushErrors = [];
+    const todayLocal = (() => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    })();
+
     // 8. Sync Staff Directory, Attendance, Advances & Payroll
-    await this._pushCollection(url, headers, {
-      table: 'staff_members',
-      dataKey: 'staffMembers',
-      mapRow: (s) => ({
-        id: s.id,
-        name: s.name,
-        phone: s.phone || '',
-        emergency_contact: s.emergencyContact || null,
-        role: s.role || 'Waiter',
-        department: s.department || 'restaurant',
-        shift: s.shift || 'full_day',
-        pay_type: s.payType === 'daily' ? 'daily' : 'monthly',
-        base_salary: Number(s.baseSalary) || 0,
-        overtime_rate: Number(s.overtimeRate) || 0,
-        join_date: s.joinDate || null,
-        id_proof_note: s.idProofNote || null,
-        show_in_pos: s.showInPos !== false,
-        status: s.status || 'active',
-        notes: s.notes || null,
-        created_at: s.createdAt || new Date().toISOString(),
-        updated_at: s.updatedAt || new Date().toISOString(),
-      }),
-    });
+    pushErrors.push(
+      ...(await this._pushCollection(url, headers, {
+        table: 'staff_members',
+        dataKey: 'staffMembers',
+        mapRow: (s) => ({
+          id: s.id,
+          name: s.name,
+          phone: s.phone || '',
+          emergency_contact: s.emergencyContact || null,
+          role: s.role || 'Waiter',
+          department: s.department || 'restaurant',
+          shift: s.shift || 'full_day',
+          pay_type: s.payType === 'daily' ? 'daily' : 'monthly',
+          base_salary: Number(s.baseSalary) || 0,
+          overtime_rate: Number(s.overtimeRate) || 0,
+          join_date: s.joinDate || todayLocal,
+          id_proof_note: s.idProofNote || null,
+          show_in_pos: s.showInPos !== false,
+          status: s.status || 'active',
+          notes: s.notes || null,
+          created_at: s.createdAt || new Date().toISOString(),
+          updated_at: s.updatedAt || new Date().toISOString(),
+        }),
+      }))
+    );
 
-    await this._pushCollection(url, headers, {
-      table: 'staff_attendance',
-      dataKey: 'staffAttendance',
-      mapRow: (a) => ({
-        id: a.id,
-        staff_id: a.staffId,
-        date_str: a.dateStr,
-        status: a.status || 'present',
-        check_in: a.checkIn || null,
-        check_out: a.checkOut || null,
-        overtime_hours: Number(a.overtimeHours) || 0,
-        notes: a.notes || null,
-        marked_by: a.markedBy || 'Manager',
-        updated_at: a.updatedAt || new Date().toISOString(),
-      }),
-    });
+    pushErrors.push(
+      ...(await this._pushCollection(url, headers, {
+        table: 'staff_attendance',
+        dataKey: 'staffAttendance',
+        mapRow: (a) => ({
+          id: a.id,
+          staff_id: a.staffId,
+          date_str: a.dateStr,
+          status: a.status || 'present',
+          check_in: a.checkIn || null,
+          check_out: a.checkOut || null,
+          overtime_hours: Number(a.overtimeHours) || 0,
+          notes: a.notes || null,
+          marked_by: a.markedBy || 'Manager',
+          updated_at: a.updatedAt || new Date().toISOString(),
+        }),
+      }))
+    );
 
-    await this._pushCollection(url, headers, {
-      table: 'staff_advances',
-      dataKey: 'staffAdvances',
-      mapRow: (adv) => ({
-        id: adv.id,
-        staff_id: adv.staffId,
-        date_str: adv.dateStr,
-        entry_type: adv.entryType || 'advance',
-        amount: Number(adv.amount) || 0,
-        payment_mode: adv.paymentMode || 'Cash',
-        notes: adv.notes || null,
-        linked_expense_id: adv.linkedExpenseId || null,
-        recorded_by: adv.recordedBy || 'Manager',
-        created_at: adv.createdAt || new Date().toISOString(),
-        updated_at: adv.updatedAt || new Date().toISOString(),
-      }),
-    });
+    pushErrors.push(
+      ...(await this._pushCollection(url, headers, {
+        table: 'staff_advances',
+        dataKey: 'staffAdvances',
+        mapRow: (adv) => ({
+          id: adv.id,
+          staff_id: adv.staffId,
+          date_str: adv.dateStr,
+          entry_type: adv.entryType || 'advance',
+          amount: Number(adv.amount) || 0,
+          payment_mode: adv.paymentMode || 'Cash',
+          notes: adv.notes || null,
+          linked_expense_id: adv.linkedExpenseId || null,
+          recorded_by: adv.recordedBy || 'Manager',
+          created_at: adv.createdAt || new Date().toISOString(),
+          updated_at: adv.updatedAt || new Date().toISOString(),
+        }),
+      }))
+    );
 
-    await this._pushCollection(url, headers, {
-      table: 'staff_payroll',
-      dataKey: 'staffPayroll',
-      mapRow: (p) => ({
-        id: p.id,
-        staff_id: p.staffId,
-        month_str: p.monthStr,
-        pay_type: p.payType === 'daily' ? 'daily' : 'monthly',
-        base_salary: Number(p.baseSalary) || 0,
-        days_in_month: Number(p.daysInMonth) || 30,
-        present_days: Number(p.presentDays) || 0,
-        half_days: Number(p.halfDays) || 0,
-        paid_leaves_and_offs: Number(p.paidLeavesAndOffs) || 0,
-        absent_days: Number(p.absentDays) || 0,
-        overtime_hours: Number(p.overtimeHours) || 0,
-        earned_base_pay: Number(p.earnedBasePay) || 0,
-        overtime_pay: Number(p.overtimePay) || 0,
-        bonuses: Number(p.bonuses) || 0,
-        advances_deducted: Number(p.advancesDeducted) || 0,
-        other_deductions: Number(p.otherDeductions) || 0,
-        net_payable: Number(p.netPayable) || 0,
-        status: p.status || 'draft',
-        payment_mode: p.paymentMode || null,
-        paid_at: p.paidAt || null,
-        paid_by: p.paidBy || null,
-        linked_expense_id: p.linkedExpenseId || null,
-        notes: p.notes || null,
-        updated_at: p.updatedAt || new Date().toISOString(),
-      }),
-    });
+    pushErrors.push(
+      ...(await this._pushCollection(url, headers, {
+        table: 'staff_payroll',
+        dataKey: 'staffPayroll',
+        mapRow: (p) => ({
+          id: p.id,
+          staff_id: p.staffId,
+          month_str: p.monthStr,
+          pay_type: p.payType === 'daily' ? 'daily' : 'monthly',
+          base_salary: Number(p.baseSalary) || 0,
+          days_in_month: Number(p.daysInMonth) || 30,
+          present_days: Number(p.presentDays) || 0,
+          half_days: Number(p.halfDays) || 0,
+          paid_leaves_and_offs: Number(p.paidLeavesAndOffs) || 0,
+          absent_days: Number(p.absentDays) || 0,
+          overtime_hours: Number(p.overtimeHours) || 0,
+          earned_base_pay: Number(p.earnedBasePay) || 0,
+          overtime_pay: Number(p.overtimePay) || 0,
+          bonuses: Number(p.bonuses) || 0,
+          advances_deducted: Number(p.advancesDeducted) || 0,
+          other_deductions: Number(p.otherDeductions) || 0,
+          net_payable: Number(p.netPayable) || 0,
+          status: p.status || 'draft',
+          payment_mode: p.paymentMode || null,
+          paid_at: p.paidAt || null,
+          paid_by: p.paidBy || null,
+          linked_expense_id: p.linkedExpenseId || null,
+          notes: p.notes || null,
+          updated_at: p.updatedAt || new Date().toISOString(),
+        }),
+      }))
+    );
 
     // 9. Sync Room Stays
-    await this._pushCollection(url, headers, {
-      table: 'room_stays',
-      dataKey: 'roomStays',
-      mapRow: (s) => ({
+    pushErrors.push(
+      ...(await this._pushCollection(url, headers, {
+        table: 'room_stays',
+        dataKey: 'roomStays',
+        mapRow: (s) => ({
         id: s.id,
         room_id: s.roomId,
         room_name: s.roomName || s.roomId,
@@ -1114,7 +1172,7 @@ class SupabaseCloudSync {
         num_guests: Number(s.numGuests) || 1,
         id_proof_note: s.idProofNote || null,
         check_in_at: s.checkInAt || new Date().toISOString(),
-        check_in_date: s.checkInDate,
+        check_in_date: s.checkInDate || todayLocal,
         expected_check_out_date: s.expectedCheckOutDate || null,
         check_out_at: s.checkOutAt || null,
         check_out_date: s.checkOutDate || null,
@@ -1138,12 +1196,14 @@ class SupabaseCloudSync {
         created_at: s.createdAt || new Date().toISOString(),
         updated_at: s.updatedAt || new Date().toISOString(),
       }),
-    });
+    }))
+    );
 
     db.persist();
 
     return {
       syncedBills: syncedBillsCount,
+      errors: pushErrors,
     };
   }
 
@@ -1179,7 +1239,7 @@ class SupabaseCloudSync {
       const merged = Array.from(cloudMap.values());
       for (const localItem of existingList) {
         if (db.isPendingDeletion(table, localItem.id)) continue;
-        if (!cloudMap.has(localItem.id) && localItem.isLocalNew) {
+        if (!cloudMap.has(localItem.id) && (localItem.isLocalNew || localItem.cloudSynced === false)) {
           merged.push(localItem);
         }
       }
@@ -1192,24 +1252,35 @@ class SupabaseCloudSync {
 
   async _pushCollection(url, headers, { table, dataKey, mapRow }) {
     const items = (db.data[dataKey] || []).filter((item) => !db.isPendingDeletion(table, item.id));
-    if (items.length === 0) return;
+    if (items.length === 0) return [];
+    const errors = [];
     const batchSize = 100;
     for (let i = 0; i < items.length; i += batchSize) {
       const slice = items.slice(i, i + batchSize);
-      const res = await fetch(`${url}/rest/v1/${table}`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(slice.map(mapRow)),
-      });
-      if (res.ok) {
-        for (const item of slice) {
-          item.cloudSynced = true;
-          item.isLocalNew = false;
+      try {
+        const res = await fetch(`${url}/rest/v1/${table}`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(slice.map(mapRow)),
+        });
+        if (res.ok) {
+          for (const item of slice) {
+            item.cloudSynced = true;
+            item.isLocalNew = false;
+          }
+        } else {
+          const errText = await res.text().catch(() => '');
+          const msg = `${table} push failed (HTTP ${res.status}): ${errText || res.statusText}`;
+          logger.warn('CloudSync', msg);
+          errors.push(msg);
         }
-      } else {
-        console.warn(`[CloudSync] ${table} sync warning:`, res.statusText);
+      } catch (err) {
+        const msg = `${table} push error: ${err.message}`;
+        logger.warn('CloudSync', msg);
+        errors.push(msg);
       }
     }
+    return errors;
   }
 
   // -------------------------------------------------------------
@@ -1236,10 +1307,16 @@ class SupabaseCloudSync {
       const pushResult = await this.pushToCloud();
 
       this.config.lastSyncTime = new Date().toISOString();
-      this.config.lastSyncStatus = 'success';
-      this.config.lastSyncError = null;
-
-      logger.warn('CloudSync', `Synced ${pushResult.syncedBills} bills and 2-way merged data with Supabase Cloud`);
+      const pushErrors = Array.isArray(pushResult.errors) ? pushResult.errors : [];
+      if (pushErrors.length > 0) {
+        this.config.lastSyncStatus = 'error';
+        this.config.lastSyncError = pushErrors.slice(0, 3).join(' | ');
+        logger.warn('CloudSync', `Sync completed with ${pushErrors.length} collection error(s): ${this.config.lastSyncError}`);
+      } else {
+        this.config.lastSyncStatus = 'success';
+        this.config.lastSyncError = null;
+        logger.warn('CloudSync', `Synced ${pushResult.syncedBills} bills and 2-way merged data with Supabase Cloud`);
+      }
 
       // Persist last sync time to config
       fs.writeFileSync(configFilePath, JSON.stringify(this.config, null, 2), 'utf8');

@@ -2,7 +2,7 @@
  * Hotel RJ — Staff Directory, Attendance, Advances & Payroll API
  * Layered persistence: Electron IPC -> Counter LAN HTTP (:5050) -> Supabase REST -> localStorage
  */
-import { SUPABASE_URL } from '../config';
+import { LOCAL_ONLY, SUPABASE_URL } from '../config';
 import {
   StaffAdvanceRecord,
   StaffAttendanceRecord,
@@ -53,30 +53,52 @@ async function fetchHttp(endpoint: string, init?: RequestInit): Promise<Response
   }
 }
 
-async function supabaseRequest<T = unknown>(path: string, init?: RequestInit): Promise<{ ok: boolean; data: T | null }> {
+async function supabaseRequest<T = unknown>(
+  path: string,
+  init?: RequestInit
+): Promise<{ ok: boolean; data: T | null; error?: string }> {
+  if (LOCAL_ONLY || !SUPABASE_URL) return { ok: false, data: null, error: 'Cloud sync disabled' };
   try {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
       ...init,
       headers: { ...(await getSupabaseHeaders()), ...(init?.headers || {}) },
       signal: AbortSignal.timeout(5000),
     });
-    if (!res.ok) return { ok: false, data: null };
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      const error = `HTTP ${res.status}${errText ? `: ${errText}` : ` ${res.statusText}`}`;
+      console.warn(`[StaffAPI] Supabase request failed (${path}):`, error);
+      return { ok: false, data: null, error };
+    }
     if (res.status === 204 || res.headers.get('content-length') === '0') {
       return { ok: true, data: null };
     }
     const text = await res.text();
     return { ok: true, data: text ? (JSON.parse(text) as T) : null };
-  } catch {
-    return { ok: false, data: null };
+  } catch (err) {
+    const error = err instanceof Error ? err.message : 'Network error';
+    console.warn(`[StaffAPI] Supabase request error (${path}):`, error);
+    return { ok: false, data: null, error };
   }
 }
 
-function upsertLocal<T extends { id: string }>(key: string, record: T): T[] {
+type SyncTracked = { id: string; isLocalNew?: boolean; cloudSynced?: boolean };
+
+function upsertLocal<T extends SyncTracked>(key: string, record: T): T[] {
   const list = readJson<T[]>(key, []);
   const idx = list.findIndex((item) => item.id === record.id);
   const next = idx >= 0 ? list.map((item, i) => (i === idx ? record : item)) : [record, ...list];
   writeJson(key, next);
   return next;
+}
+
+function mergeWithUnsyncedLocal<T extends SyncTracked>(key: string, cloudItems: T[]): T[] {
+  const localItems = readJson<T[]>(key, []);
+  const cloudIds = new Set(cloudItems.map((item) => item.id));
+  const unsynced = localItems.filter((item) => item.isLocalNew && !cloudIds.has(item.id));
+  const merged = [...unsynced, ...cloudItems];
+  writeJson(key, merged);
+  return merged;
 }
 
 // -------------------------------------------------------------
@@ -276,8 +298,7 @@ export async function fetchStaffApi(): Promise<StaffMember[]> {
   const cloud = await supabaseRequest<StaffRow[]>('staff_members?select=*&order=name.asc');
   if (cloud.ok && Array.isArray(cloud.data)) {
     const mapped = cloud.data.map(mapStaffRow);
-    writeJson(STORAGE.staff, mapped);
-    return mapped;
+    return mergeWithUnsyncedLocal<StaffMember & SyncTracked>(STORAGE.staff, mapped);
   }
 
   return readJson<StaffMember[]>(STORAGE.staff, []);
@@ -307,25 +328,36 @@ export async function saveStaffApi(
   };
 
   if (!normalized.name) return { success: false, error: 'Staff name is required.' };
-  upsertLocal(STORAGE.staff, normalized);
+  upsertLocal<StaffMember & SyncTracked>(STORAGE.staff, { ...normalized, isLocalNew: true, cloudSynced: false });
 
   const el = getElectron();
   if (el?.saveStaff) {
-    return el.saveStaff(normalized);
+    const res = await el.saveStaff(normalized);
+    if (res.success) {
+      upsertLocal<StaffMember & SyncTracked>(STORAGE.staff, { ...normalized, isLocalNew: false, cloudSynced: false });
+    }
+    return res;
   }
 
   const httpRes = await fetchHttp('/api/staff', {
     method: 'POST',
     body: JSON.stringify({ staff: normalized }),
   });
-  if (httpRes?.ok) return httpRes.json();
+  if (httpRes?.ok) {
+    upsertLocal<StaffMember & SyncTracked>(STORAGE.staff, { ...normalized, isLocalNew: false, cloudSynced: false });
+    return httpRes.json();
+  }
 
   const cloud = await supabaseRequest('staff_members', {
     method: 'POST',
     headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify(toStaffRow(normalized)),
   });
-  return cloud.ok ? { success: true, staff: normalized } : { success: false, error: 'Could not save staff record.' };
+  if (cloud.ok) {
+    upsertLocal<StaffMember & SyncTracked>(STORAGE.staff, { ...normalized, isLocalNew: false, cloudSynced: true });
+    return { success: true, staff: normalized };
+  }
+  return { success: false, error: cloud.error || 'Could not save staff record.' };
 }
 
 export async function deleteStaffApi(id: string): Promise<{ success: boolean; error?: string }> {
@@ -443,7 +475,7 @@ export async function saveAttendanceApi(
     for (const rec of normalized) upsertLocal(STORAGE.attendance, rec);
     return { success: true };
   }
-  return { success: false, error: 'Failed to save attendance to cloud.' };
+  return { success: false, error: cloud.error || 'Failed to save attendance to cloud.' };
 }
 
 // -------------------------------------------------------------
@@ -473,8 +505,7 @@ export async function fetchAdvancesApi(query: { monthStr?: string; staffId?: str
   const cloud = await supabaseRequest<AdvanceRow[]>(`staff_advances?${filter}`);
   if (cloud.ok && Array.isArray(cloud.data)) {
     const mapped = cloud.data.map(mapAdvanceRow);
-    writeJson(STORAGE.advances, mapped);
-    return mapped;
+    return mergeWithUnsyncedLocal<StaffAdvanceRecord & SyncTracked>(STORAGE.advances, mapped);
   }
 
   return readJson<StaffAdvanceRecord[]>(STORAGE.advances, []).filter((a) => {
@@ -561,7 +592,7 @@ export async function saveAdvanceApi(
     upsertLocal(STORAGE.advances, saved);
     return { success: true, advance: saved };
   }
-  return { success: false, error: 'Failed to save staff advance.' };
+  return { success: false, error: cloud.error || 'Failed to save staff advance.' };
 }
 
 export async function deleteAdvanceApi(
@@ -613,8 +644,7 @@ export async function fetchPayrollApi(monthStr: string): Promise<StaffPayrollRec
   const cloud = await supabaseRequest<PayrollRow[]>(`staff_payroll?month_str=eq.${encodeURIComponent(monthStr)}&select=*`);
   if (cloud.ok && Array.isArray(cloud.data)) {
     const mapped = cloud.data.map(mapPayrollRow);
-    writeJson(STORAGE.payroll, mapped);
-    return mapped;
+    return mergeWithUnsyncedLocal<StaffPayrollRecord & SyncTracked>(STORAGE.payroll, mapped);
   }
 
   return readJson<StaffPayrollRecord[]>(STORAGE.payroll, []).filter((p) => p.monthStr === monthStr);
@@ -701,7 +731,7 @@ export async function settlePayrollApi(
     upsertLocal(STORAGE.payroll, paidRecord);
     return { success: true, payroll: paidRecord };
   }
-  return { success: false, error: 'Failed to settle payroll.' };
+  return { success: false, error: cloud.error || 'Failed to settle payroll.' };
 }
 
 export async function unlockPayrollApi(

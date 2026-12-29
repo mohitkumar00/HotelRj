@@ -62,6 +62,7 @@ export const StaffManagementModal: React.FC<StaffManagementModalProps> = ({
 
   const [loading, setLoading] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
+  const [cloudWarning, setCloudWarning] = useState<string | null>(null);
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [attendance, setAttendance] = useState<StaffAttendanceRecord[]>([]);
   const [advances, setAdvances] = useState<StaffAdvanceRecord[]>([]);
@@ -104,6 +105,43 @@ export const StaffManagementModal: React.FC<StaffManagementModalProps> = ({
       loadAll();
     }
   }, [isOpen, isUnlocked, loadAll]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    const api = (
+      window as Window & {
+        ElectronAPI?: {
+          getCloudConfig?: () => Promise<{ localOnly?: boolean; isPaired?: boolean; lastSyncStatus?: string; lastSyncError?: string | null }>;
+        };
+      }
+    ).ElectronAPI;
+    if (!api?.getCloudConfig) {
+      setCloudWarning(null);
+      return;
+    }
+    api
+      .getCloudConfig()
+      .then((cfg: { localOnly?: boolean; isPaired?: boolean; lastSyncStatus?: string; lastSyncError?: string | null }) => {
+        if (!active || !cfg || cfg.localOnly) {
+          setCloudWarning(null);
+          return;
+        }
+        if (cfg.isPaired === false) {
+          setCloudWarning('Cloud sync is not paired on this PC — staff & attendance are only saved locally until paired.');
+        } else if (cfg.lastSyncStatus === 'error' && cfg.lastSyncError) {
+          setCloudWarning(`Cloud sync issue: ${cfg.lastSyncError}`);
+        } else {
+          setCloudWarning(null);
+        }
+      })
+      .catch(() => {
+        if (active) setCloudWarning(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
 
   const handlePinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -168,6 +206,12 @@ export const StaffManagementModal: React.FC<StaffManagementModalProps> = ({
         {banner && (
           <div className="px-5 py-2 bg-emerald-500/20 border-b border-emerald-500/30 text-emerald-300 text-xs font-semibold">
             {banner}
+          </div>
+        )}
+
+        {cloudWarning && (
+          <div className="px-5 py-2 bg-amber-500/15 border-b border-amber-500/30 text-amber-200 text-xs font-semibold">
+            {cloudWarning}
           </div>
         )}
 
